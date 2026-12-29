@@ -28,3 +28,8 @@ set_property -dict { PACKAGE_PIN P14 IOSTANDARD LVCMOS33 } [get_ports { an[4] }]
 set_property -dict { PACKAGE_PIN T14 IOSTANDARD LVCMOS33 } [get_ports { an[5] }]
 set_property -dict { PACKAGE_PIN K2  IOSTANDARD LVCMOS33 } [get_ports { an[6] }]
 set_property -dict { PACKAGE_PIN U13 IOSTANDARD LVCMOS33 } [get_ports { an[7] }]
+
+# The reset is synchronised in the design and the display is far slower than
+# the clock, so neither needs I/O timing.
+set_false_path -from [get_ports { cpu_resetn }]
+set_false_path -to   [get_ports { seg[*] an[*] }]
