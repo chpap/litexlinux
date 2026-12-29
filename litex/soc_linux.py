@@ -60,7 +60,13 @@ def SoCLinux(soc_cls, **kwargs):
             self.platform.add_source(os.path.join(rtl_dir, "sevenseg_wb.v"))
             self.platform.add_source(os.path.join(rtl_dir, "sevenseg_scan.v"))
 
-            bus = wishbone.Interface(data_width=32, adr_width=30, addressing="word")
+            self.sevenseg_bus = bus = wishbone.Interface(data_width=32, adr_width=30, addressing="word")
+            self.sevenseg_seg = Signal(8)
+            self.sevenseg_an  = Signal(8)
+            self.comb += [
+                self.platform.request("seven_seg").eq(self.sevenseg_seg),
+                self.platform.request("seven_seg_ctrl_n").eq(self.sevenseg_an),
+            ]
             self.bus.add_slave("sevenseg", bus, SoCRegion(origin=origin, size=0x1000, cached=False))
             self.specials += Instance("sevenseg_wb",
                 p_CLK_HZ   = int(self.clk_freq),
@@ -74,9 +80,28 @@ def SoCLinux(soc_cls, **kwargs):
                 i_wb_cyc_i = bus.cyc,
                 i_wb_stb_i = bus.stb,
                 o_wb_ack_o = bus.ack,
-                o_seg      = self.platform.request("seven_seg"),
-                o_an       = self.platform.request("seven_seg_ctrl_n"),
+                o_seg      = self.sevenseg_seg,
+                o_an       = self.sevenseg_an,
             )
+
+        # LiteScope on the display's bus and pins, read out over the board's USB-JTAG so that it does
+        # not depend on the CPU or on Linux.
+        def add_sevenseg_scope(self, csr_csv, depth=1024):
+            from litescope import LiteScopeAnalyzer
+            self.add_jtagbone()
+            # Last CSR slot: the other peripherals keep their addresses, so the same SD card boots.
+            self.csr.add("analyzer", n=self.csr.n_locs - 1)
+            bus = self.sevenseg_bus
+            self.add_module(name="analyzer", module=LiteScopeAnalyzer([
+                    bus.cyc, bus.stb, bus.ack, bus.we, bus.sel, bus.adr, bus.dat_w, bus.dat_r,
+                    self.sevenseg_seg, self.sevenseg_an,
+                ],
+                depth        = depth,
+                clock_domain = "sys",
+                samplerate   = self.sys_clk_freq,
+                register     = True,
+                csr_csv      = csr_csv,
+            ))
 
         # LiteX's generator does not know this core. The driver is in ../driver.
         def sevenseg_dts(self):

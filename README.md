@@ -7,7 +7,7 @@ for the built-in 8-digit display of the Digilent Nexys A7 (formerly Nexys 4 DDR)
 |---|---|
 | Verilog core and testbench | Passes in simulation, not yet tried on the board |
 | LiteX integration, BIOS register access | Passes in simulation, not yet built in Vivado or tried on the board |
-| Device tree node, Linux driver | Passes on an emulated 32-bit RISC-V Linux 6.12, not yet tried on the board |
+| Device tree node, Linux driver | Passes on Linux 6.12 on the simulated SoC, not yet tried on the board |
 
 ## Files
 
@@ -86,6 +86,33 @@ At the BIOS prompt on the serial port (115200 baud), this shows `76543210`:
     mem_write 0x90000008 0x4f5b063f
     mem_write 0x9000000c 0x077d6d66
     mem_write 0x90000004 0x0000ff01
+
+## Watch the display bus with LiteScope
+
+Builds a logic analyzer into the SoC, on the display core's bus and pins. Your computer
+reads it over the board's USB-JTAG, so it also works while Linux runs, or hangs:
+
+    make soc SOC_ARGS=--with-sevenseg-scope
+
+Load the new bitstream. It keeps the register addresses, so the same SD card still boots.
+
+On the computer the board is plugged into, install LiteX and OpenOCD, and close Vivado's
+Hardware Manager, which holds the same USB port. Then, in `litex/build/nexys4ddr/`:
+
+    litex_server --jtag --jtag-config=openocd_xc7_ft2232.cfg
+
+In a second terminal, in the same directory, wait for the next access to the display:
+
+    litescope_cli -r sevenseg_bus_cyc --offset 16
+
+Now write to the display, from Linux (`echo 1234 > text`) or the BIOS. The capture is
+saved as `dump.vcd`, which GTKWave opens. It holds 1024 samples, 13.6 us at 75 MHz.
+
+- Trigger on `sevenseg_bus_cyc`. The other bus signals also move for accesses to other
+  peripherals.
+- `sevenseg_bus_adr` is the full word address: 0x24000002 is 0x90000008.
+- To see all eight digits being scanned, slow the sampling down to cover about 11 ms:
+  `litescope_cli -v sevenseg_an 0xfe --subsampling 800 --offset 0`. The pins are active low.
 
 ## Build Linux with the driver
 
