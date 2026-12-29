@@ -12,6 +12,8 @@ import subprocess
 from migen import *
 
 from litex.soc.interconnect.csr import *
+from litex.soc.interconnect     import wishbone
+from litex.soc.integration.soc  import SoCRegion
 
 from litex.soc.cores.cpu.vexriscv_smp import VexRiscvSMP
 from litex.soc.cores.gpio    import GPIOOut, GPIOIn
@@ -48,6 +50,33 @@ def SoCLinux(soc_cls, **kwargs):
         def add_switches(self):
             self.switches = GPIOIn(Cat(self.platform.request_all("user_sw")), with_irq=True)
             self.irq.add("switches")
+
+        # 7-Segment Display ------------------------------------------------------------------------
+
+        # The Verilog core in ../rtl, not LiteX's own CSR-based SevenSegmentDisplay (with_seven_seg),
+        # which would claim the same pins. Register map: see ../README.md.
+        def add_sevenseg(self, origin=0x90000000):
+            rtl_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rtl")
+            self.platform.add_source(os.path.join(rtl_dir, "sevenseg_wb.v"))
+            self.platform.add_source(os.path.join(rtl_dir, "sevenseg_scan.v"))
+
+            bus = wishbone.Interface(data_width=32, adr_width=30, addressing="word")
+            self.bus.add_slave("sevenseg", bus, SoCRegion(origin=origin, size=0x1000, cached=False))
+            self.specials += Instance("sevenseg_wb",
+                p_CLK_HZ   = int(self.clk_freq),
+                i_clk      = ClockSignal("sys"),
+                i_rst      = ResetSignal("sys"),
+                i_wb_adr_i = bus.adr[:10],
+                i_wb_dat_i = bus.dat_w,
+                o_wb_dat_o = bus.dat_r,
+                i_wb_sel_i = bus.sel,
+                i_wb_we_i  = bus.we,
+                i_wb_cyc_i = bus.cyc,
+                i_wb_stb_i = bus.stb,
+                o_wb_ack_o = bus.ack,
+                o_seg      = self.platform.request("seven_seg"),
+                o_an       = self.platform.request("seven_seg_ctrl_n"),
+            )
 
         # SPI --------------------------------------------------------------------------------------
 

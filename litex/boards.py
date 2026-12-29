@@ -237,6 +237,8 @@ class Nexys4DDR(Board):
             "ethernet",
             # Storage
             "sdcard",
+            # GPIOs
+            "sevenseg",
             # Video
             "framebuffer",
         })

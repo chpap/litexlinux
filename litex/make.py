@@ -384,6 +384,8 @@ def main():
             soc.add_rgb_led()
         if "switches" in board.soc_capabilities:
             soc.add_switches()
+        if "sevenseg" in board.soc_capabilities:
+            soc.add_sevenseg()
         if "spi" in board.soc_capabilities:
             soc.add_spi(args.spi_data_width, args.spi_clk_freq)
         if "i2c" in board.soc_capabilities:
