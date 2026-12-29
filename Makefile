@@ -26,6 +26,8 @@ LINUX_DIR         := build-linux
 BR_DIR            := $(LINUX_DIR)/buildroot
 LOL_DIR           := $(LINUX_DIR)/linux-on-litex-vexriscv
 BR_OUT            := $(LINUX_DIR)/output
+# n leaves the display driver on the card but does not load it at boot.
+SEVENSEG_AUTOLOAD ?= y
 
 .PHONY: all test lint synth vivado soc soc-gen linux clean
 .DELETE_ON_ERROR:
@@ -78,7 +80,8 @@ linux: $(BR_DIR)/Makefile $(LOL_DIR)/buildroot/external.desc
 	  echo "no device tree yet: run 'make soc' or 'make soc-gen' first" >&2; exit 1; }
 	@mkdir -p $(LOL_DIR)/images
 	cp litex/images/rv32.dtb litex/images/boot.json $(LOL_DIR)/images/
-	@{ cat $(SOC_DIR)/buildroot_defconfig; echo BR2_PACKAGE_SEVENSEG=y; } > $(LINUX_DIR)/defconfig.new
+	@{ cat $(SOC_DIR)/buildroot_defconfig; echo BR2_PACKAGE_SEVENSEG=y; \
+	  echo BR2_PACKAGE_SEVENSEG_AUTOLOAD=$(SEVENSEG_AUTOLOAD); } > $(LINUX_DIR)/defconfig.new
 	@# Reconfigure only on a change, to keep edits made with menuconfig.
 	@if cmp -s $(LINUX_DIR)/defconfig.new $(LINUX_DIR)/defconfig && [ -f $(BR_OUT)/.config ]; then \
 	  rm $(LINUX_DIR)/defconfig.new; \
