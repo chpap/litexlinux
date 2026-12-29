@@ -6,7 +6,8 @@ for the built-in 8-digit display of the Digilent Nexys A7 (formerly Nexys 4 DDR)
 | Layer | Status |
 |---|---|
 | Verilog core and testbench | Passes in simulation, not yet tried on the board |
-| LiteX integration, BIOS test, device tree, Linux driver | Not started |
+| LiteX integration, BIOS register access | Passes in simulation, not yet built in Vivado or tried on the board |
+| Device tree node, Linux driver | Not started |
 
 ## Files
 
@@ -14,10 +15,13 @@ for the built-in 8-digit display of the Digilent Nexys A7 (formerly Nexys 4 DDR)
 - `rtl/sevenseg_scan.v`: digit multiplexing, brightness and anti-ghosting blanking.
 - `boards/nexys_a7/`: standalone demo and pin constraints, no SoC needed.
 - `sim/tb_sevenseg.v`: self-checking testbench.
+- `litex/`: the SoC, from
+  [linux-on-litex-vexriscv](https://github.com/litex-hub/linux-on-litex-vexriscv)
+  with the display core added for the `nexys4ddr` board.
 
 ## Registers
 
-32-bit registers at byte offsets from the base address.
+32-bit registers at byte offsets from the base address, 0x90000000 in the LiteX SoC.
 
 | Offset | Name | Access | Reset | Contents |
 |---|---|---|---|---|
@@ -53,3 +57,30 @@ utilization and DRC reports beside it. The build fails if timing is not met.
 
 Load the file with Vivado's Hardware Manager. The display should read
 `76543210` with the decimal point lit on the rightmost digit only.
+
+## Build the LiteX SoC
+
+A Linux-capable VexRiscv-SMP SoC for the Nexys 4 DDR / Nexys A7-100T with DDR2,
+Ethernet, SD card, VGA framebuffer and this display core.
+
+Needs [LiteX](https://github.com/enjoy-digital/litex/wiki/Installation), a
+RISC-V GCC, `dtc`, and Vivado on your `PATH` (or `LITEX_ENV_VIVADO` set to the
+directory that holds `settings64.sh`).
+
+    make soc       # bitstream: litex/build/nexys4ddr/gateware/nexys4ddr.bit
+    make soc-gen   # SoC Verilog, BIOS and device tree only, no Vivado needed
+
+Use `PYTHON=/path/to/python3` if LiteX is in a virtual environment, and
+`SOC_ARGS` for more `make.py` options, such as `SOC_ARGS=--uart-baudrate=1000000`. Some
+CPU options, such as `--cpu-count=2`, need a netlist that LiteX does not ship,
+and then need `sbt`.
+
+LiteX does not stop when timing fails, so check `nexys4ddr_timing.rpt` beside
+the bitstream.
+
+At the BIOS prompt on the serial port (115200 baud), this shows `76543210`:
+
+    mem_read  0x90000000 16          # starts with 01 47 53 53
+    mem_write 0x90000008 0x4f5b063f
+    mem_write 0x9000000c 0x077d6d66
+    mem_write 0x90000004 0x0000ff01

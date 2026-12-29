@@ -1,1 +1,4 @@
 build/
+__pycache__/
+/litex/images/boot.json
+/litex/images/rv32.dtb

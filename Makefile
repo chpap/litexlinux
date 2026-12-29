@@ -11,7 +11,14 @@ BUILD_TCL  := boards/nexys_a7/build.tcl
 VIVADO_DIR := build/vivado/$(PART)
 BIT        := $(VIVADO_DIR)/nexys_a7_demo.bit
 
-.PHONY: all test lint synth vivado clean
+# LiteX SoC for the Nexys4 DDR / Nexys A7-100T, with the display core on its bus.
+# No hardware breakpoints: that CPU netlist ships with LiteX, others need sbt.
+PYTHON    ?= python3
+SOC_ARGS  ?=
+SOC_DIR   := litex/build/nexys4ddr
+SOC_MAKE   = cd litex && $(PYTHON) make.py --board=nexys4ddr --hardware-breakpoints=0
+
+.PHONY: all test lint synth vivado soc soc-gen clean
 .DELETE_ON_ERROR:
 
 all: lint test
@@ -43,5 +50,17 @@ $(BIT): $(DEMO) $(RTL) $(XDC) $(BUILD_TCL)
 	  -source $(abspath $(BUILD_TCL)) \
 	  -tclargs $(PART) $(abspath $(XDC) $(DEMO) $(RTL))
 
+# LiteX tracks its own sources, so these always run.
+soc:
+	@command -v vivado >/dev/null || [ -n "$$LITEX_ENV_VIVADO" ] || { \
+	  echo "vivado not found: source settings64.sh from your Vivado install, or run 'make soc-gen' for the sources only" >&2; exit 1; }
+	$(SOC_MAKE) --build $(SOC_ARGS)
+	@echo "Bitstream: $(SOC_DIR)/gateware/nexys4ddr.bit"
+
+# Everything except the Vivado run: SoC Verilog, BIOS, csr.json and device tree.
+soc-gen:
+	$(SOC_MAKE) $(SOC_ARGS)
+	@echo "SoC sources: $(SOC_DIR)/gateware"
+
 clean:
-	rm -rf build
+	rm -rf build litex/build
