@@ -378,6 +378,8 @@ def main():
         if "spisdcard" in board.soc_capabilities:
             soc.add_spi_sdcard()
         if "sdcard" in board.soc_capabilities:
+            if board_name in ["nexys4ddr"]:
+                soc.add_sdcard_power()
             soc.add_sdcard()
         #if "leds" in board.soc_capabilities:
         #    soc.add_leds()

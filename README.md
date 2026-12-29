@@ -134,6 +134,11 @@ put it in the board and reset:
 
     sudo dd if=build-linux/linux-on-litex-vexriscv/images/sdcard.img of=/dev/sdX bs=4M conv=fsync
 
+If the BIOS stops at `Booting from boot.json...`, the same with and without a card, the
+bitstream is older than the SD card power fix (`add_sdcard_power` in `litex/soc_linux.py`).
+Rebuild it with `make soc`. The card does not need to be rewritten. Use an
+SDHC or SDXC card (4 GB or more): the LiteX BIOS cannot start the oldest cards (SD 1.x).
+
 After changing `driver/`, rebuild only the driver and the images:
 
     make -C build-linux/output sevenseg-rebuild all

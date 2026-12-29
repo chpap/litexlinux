@@ -11,6 +11,8 @@ import subprocess
 
 from migen import *
 
+from litex.build.generic_platform import IOStandard, Subsignal
+
 from litex.soc.interconnect.csr import *
 from litex.soc.interconnect     import wishbone
 from litex.soc.integration.soc  import SoCRegion
@@ -50,6 +52,22 @@ def SoCLinux(soc_cls, **kwargs):
         def add_switches(self):
             self.switches = GPIOIn(Cat(self.platform.request_all("user_sw")), with_irq=True)
             self.irq.add("switches")
+
+        # SDCard -----------------------------------------------------------------------------------
+
+        # For boards where the SDCard reset pin switches the slot's power (low = on). Since June 2026
+        # LiteSDCard pulses that pin for 10 ms on each BIOS init attempt, but the BIOS sends CMD0 and
+        # CMD8 after 1 and 2 ms, so the card never sees them. Take the pin away from LiteSDCard and
+        # keep the slot powered. Call before add_sdcard.
+        def add_sdcard_power(self):
+            available = self.platform.constraint_manager.available
+            index     = next(i for i, io in enumerate(available) if io[0] == "sdcard")
+            sdcard    = available[index]
+            is_rst    = lambda e: isinstance(e, Subsignal) and e.name == "rst"
+            rst       = next(e for e in sdcard if is_rst(e))
+            available[index] = tuple(e for e in sdcard if not is_rst(e))
+            self.platform.add_extension([("sdcard_power_n", 0, *rst.constraints, IOStandard("LVCMOS33"))])
+            self.comb += self.platform.request("sdcard_power_n").eq(0)
 
         # 7-Segment Display ------------------------------------------------------------------------
 
