@@ -223,6 +223,7 @@ def main():
     parser.add_argument("--remote-ip",      default="192.168.1.100",     help="Remote IP address of TFTP server.")
     parser.add_argument("--spi-data-width", default=8,   type=int,       help="SPI data width (max bits per xfer).")
     parser.add_argument("--spi-clk-freq",   default=1e6, type=int,       help="SPI clock frequency.")
+    parser.add_argument("--with-sevenseg-scope", action="store_true",    help="Add LiteScope on the 7-segment display's bus, over JTAG.")
     parser.add_argument("--fdtoverlays",    default="",                  help="Device Tree Overlays to apply.")
     parser.add_argument("--rootfs",         default="ram0",              help="Location of the RootFS.",
         choices=["ram0", "mmcblk0p2", "nfs"]
@@ -386,6 +387,8 @@ def main():
             soc.add_switches()
         if "sevenseg" in board.soc_capabilities:
             soc.add_sevenseg()
+            if args.with_sevenseg_scope:
+                soc.add_sevenseg_scope(csr_csv=os.path.join("build", board_name, "analyzer.csv"))
         if "spi" in board.soc_capabilities:
             soc.add_spi(args.spi_data_width, args.spi_clk_freq)
         if "i2c" in board.soc_capabilities:
