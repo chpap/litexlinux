@@ -7,7 +7,7 @@ for the built-in 8-digit display of the Digilent Nexys A7 (formerly Nexys 4 DDR)
 |---|---|
 | Verilog core and testbench | Passes in simulation, not yet tried on the board |
 | LiteX integration, BIOS register access | Passes in simulation, not yet built in Vivado or tried on the board |
-| Device tree node, Linux driver | Passes on an emulated 32-bit RISC-V Linux 6.12, not yet tried on the board |
+| Device tree node, Linux driver | Passes on Linux 6.12 on the simulated SoC, not yet tried on the board |
 
 ## Files
 
