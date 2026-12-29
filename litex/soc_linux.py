@@ -78,6 +78,19 @@ def SoCLinux(soc_cls, **kwargs):
                 o_an       = self.platform.request("seven_seg_ctrl_n"),
             )
 
+        # LiteX's generator does not know this core. The driver is in ../driver.
+        def sevenseg_dts(self):
+            region = self.bus.regions["sevenseg"]
+            return f"""
+&{{/soc}} {{
+        sevenseg@{region.origin:x} {{
+            compatible = "custom,sevenseg-wb";
+            reg = <0x{region.origin:x} 0x{region.size:x}>;
+            num-digits = <8>;
+        }};
+}};
+"""
+
         # SPI --------------------------------------------------------------------------------------
 
         def add_spi(self, data_width, clk_freq):
@@ -131,6 +144,8 @@ def SoCLinux(soc_cls, **kwargs):
                         "rootwait root=/dev/nfs",
                         f"root=/dev/nfs nfsroot={nfsroot}",
                     )
+                if "sevenseg" in self.bus.regions:
+                    dts_content += self.sevenseg_dts()
                 dts_file.write(dts_content)
 
         # DTS compilation --------------------------------------------------------------------------
