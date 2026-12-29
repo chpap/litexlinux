@@ -40,9 +40,16 @@ Needs Icarus Verilog and Verilator, plus Yosys for `make synth`.
     make         # lint and testbench
     make synth   # check that it maps to Xilinx 7-series cells
 
-## Try it on the board
+## Build the bitstream
 
-In Vivado, create a project for your part (`xc7a100tcsg324-1`, or
-`xc7a50tcsg324-1` for the 50T), add the files in `rtl/` and `boards/nexys_a7/`,
-and set `nexys_a7_demo` as the top module. The display should read `76543210`
-with the decimal point lit on the rightmost digit only.
+Needs Vivado on your `PATH` (source `settings64.sh` from your install). This
+builds the standalone demo:
+
+    make vivado                            # Nexys A7-100T
+    make vivado PART=xc7a50ticsg324-1L     # Nexys A7-50T
+
+The result is `build/vivado/<part>/nexys_a7_demo.bit`, with the timing,
+utilization and DRC reports beside it. The build fails if timing is not met.
+
+Load the file with Vivado's Hardware Manager. The display should read
+`76543210` with the decimal point lit on the rightmost digit only.
