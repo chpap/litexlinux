@@ -143,6 +143,10 @@ After changing `driver/`, rebuild only the driver and the images:
 
     make -C build-linux/output sevenseg-rebuild all
 
+The module loads at boot. For a card that leaves it unloaded, build with
+`make linux SEVENSEG_AUTOLOAD=n`, then load it by hand with `modprobe sevenseg`.
+Switching this option resets changes made with menuconfig.
+
 To change other Buildroot options, use `make -C build-linux/output menuconfig`.
 The driver is under "External options".
 

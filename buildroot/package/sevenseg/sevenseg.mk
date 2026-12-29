@@ -15,10 +15,18 @@ define SEVENSEG_LINUX_CONFIG_FIXUPS
 endef
 
 # S11modules, from Buildroot's initscripts package, loads what is listed here.
-define SEVENSEG_INSTALL_TARGET_CMDS
+# A finalize hook runs on every build, so changing the option needs no rebuild.
+ifeq ($(BR2_PACKAGE_SEVENSEG_AUTOLOAD),y)
+define SEVENSEG_SET_AUTOLOAD
 	mkdir -p $(TARGET_DIR)/etc/modules-load.d
 	echo sevenseg > $(TARGET_DIR)/etc/modules-load.d/sevenseg.conf
 endef
+else
+define SEVENSEG_SET_AUTOLOAD
+	rm -f $(TARGET_DIR)/etc/modules-load.d/sevenseg.conf
+endef
+endif
+SEVENSEG_TARGET_FINALIZE_HOOKS += SEVENSEG_SET_AUTOLOAD
 
 $(eval $(kernel-module))
 $(eval $(generic-package))
