@@ -18,7 +18,16 @@ SOC_ARGS  ?=
 SOC_DIR   := litex/build/nexys4ddr
 SOC_MAKE   = cd litex && $(PYTHON) make.py --board=nexys4ddr --hardware-breakpoints=0
 
-.PHONY: all test lint synth vivado soc soc-gen clean
+# Linux for that SoC, with the display driver. Both versions are pinned: the
+# linux-on-litex commit is the one litex/ comes from, and it sets kernel 6.12.
+BUILDROOT_VERSION := 2026.11
+LINUX_ON_LITEX    := 25a4a0296629d0ee7fcd2ebae287013d3ae245d8
+LINUX_DIR         := build-linux
+BR_DIR            := $(LINUX_DIR)/buildroot
+LOL_DIR           := $(LINUX_DIR)/linux-on-litex-vexriscv
+BR_OUT            := $(LINUX_DIR)/output
+
+.PHONY: all test lint synth vivado soc soc-gen linux clean
 .DELETE_ON_ERROR:
 
 all: lint test
@@ -62,5 +71,37 @@ soc-gen:
 	$(SOC_MAKE) $(SOC_ARGS)
 	@echo "SoC sources: $(SOC_DIR)/gateware"
 
+# Kernel, driver, root filesystem, OpenSBI and SD card image. The defconfig and
+# device tree come from 'make soc' or 'make soc-gen', so they match the SoC.
+linux: $(BR_DIR)/Makefile $(LOL_DIR)/buildroot/external.desc
+	@[ -f litex/images/rv32.dtb ] && [ -f $(SOC_DIR)/buildroot_defconfig ] || { \
+	  echo "no device tree yet: run 'make soc' or 'make soc-gen' first" >&2; exit 1; }
+	@mkdir -p $(LOL_DIR)/images
+	cp litex/images/rv32.dtb litex/images/boot.json $(LOL_DIR)/images/
+	@{ cat $(SOC_DIR)/buildroot_defconfig; echo BR2_PACKAGE_SEVENSEG=y; } > $(LINUX_DIR)/defconfig.new
+	@# Reconfigure only on a change, to keep edits made with menuconfig.
+	@if cmp -s $(LINUX_DIR)/defconfig.new $(LINUX_DIR)/defconfig && [ -f $(BR_OUT)/.config ]; then \
+	  rm $(LINUX_DIR)/defconfig.new; \
+	else \
+	  mv $(LINUX_DIR)/defconfig.new $(LINUX_DIR)/defconfig && \
+	  $(MAKE) -C $(BR_DIR) O=$(abspath $(BR_OUT)) \
+	    BR2_EXTERNAL=$(abspath $(LOL_DIR)/buildroot):$(abspath buildroot) \
+	    BR2_DEFCONFIG=$(abspath $(LINUX_DIR)/defconfig) defconfig || \
+	  { rm -f $(LINUX_DIR)/defconfig; exit 1; }; \
+	fi
+	$(MAKE) -C $(BR_OUT)
+	@echo "Images: $(LOL_DIR)/images"
+
+$(BR_DIR)/Makefile:
+	rm -rf $(BR_DIR)
+	git clone --depth 1 -b $(BUILDROOT_VERSION) https://github.com/buildroot/buildroot $(BR_DIR)
+
+$(LOL_DIR)/buildroot/external.desc:
+	rm -rf $(LOL_DIR)
+	git init -q $(LOL_DIR)
+	git -C $(LOL_DIR) fetch --depth 1 https://github.com/litex-hub/linux-on-litex-vexriscv $(LINUX_ON_LITEX)
+	git -C $(LOL_DIR) checkout -q FETCH_HEAD
+
+# Keeps $(LINUX_DIR), which takes hours to rebuild.
 clean:
 	rm -rf build litex/build

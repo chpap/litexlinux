@@ -7,7 +7,7 @@ for the built-in 8-digit display of the Digilent Nexys A7 (formerly Nexys 4 DDR)
 |---|---|
 | Verilog core and testbench | Passes in simulation, not yet tried on the board |
 | LiteX integration, BIOS register access | Passes in simulation, not yet built in Vivado or tried on the board |
-| Device tree node, Linux driver | Not started |
+| Device tree node, Linux driver | Passes on an emulated 32-bit RISC-V Linux 6.12, not yet tried on the board |
 
 ## Files
 
@@ -18,6 +18,8 @@ for the built-in 8-digit display of the Digilent Nexys A7 (formerly Nexys 4 DDR)
 - `litex/`: the SoC, from
   [linux-on-litex-vexriscv](https://github.com/litex-hub/linux-on-litex-vexriscv)
   with the display core added for the `nexys4ddr` board.
+- `driver/`: Linux kernel module.
+- `buildroot/`: Buildroot external tree that packages the module.
 
 ## Registers
 
@@ -84,3 +86,59 @@ At the BIOS prompt on the serial port (115200 baud), this shows `76543210`:
     mem_write 0x90000008 0x4f5b063f
     mem_write 0x9000000c 0x077d6d66
     mem_write 0x90000004 0x0000ff01
+
+## Build Linux with the driver
+
+Buildroot compiles the toolchain, the kernel (6.12 with the linux-on-litex
+patches), the driver, a root filesystem and OpenSBI. The first build takes hours
+and downloads its sources. Later builds only redo what changed.
+
+    make soc       # or soc-gen: writes the device tree and Buildroot config
+    make linux
+
+`make linux` downloads Buildroot 2026.11 and the matching linux-on-litex files into
+`build-linux/`. It needs `dtc` and
+[Buildroot's usual host tools](https://buildroot.org/downloads/manual/manual.html#requirement).
+`make clean` leaves `build-linux/` alone.
+
+The images are in `build-linux/linux-on-litex-vexriscv/images/`. To boot from an SD
+card, write `sdcard.img` to it (this erases the card, so check the device name),
+put it in the board and reset:
+
+    sudo dd if=build-linux/linux-on-litex-vexriscv/images/sdcard.img of=/dev/sdX bs=4M conv=fsync
+
+After changing `driver/`, rebuild only the driver and the images:
+
+    make -C build-linux/output sevenseg-rebuild all
+
+To change other Buildroot options, use `make -C build-linux/output menuconfig`.
+The driver is under "External options".
+
+### Use the display
+
+Log in as `root` on the serial console. The module loads at boot.
+
+    cd /sys/bus/platform/devices/90000000.sevenseg
+    echo 1234 > text
+    echo 3.14 > text
+    echo 64 > brightness
+    echo 0 > enable
+
+| File | Contents |
+|---|---|
+| `text` | Up to 8 printable ASCII characters, right-aligned. A `.` lights the point of the character before it and takes no digit of its own. |
+| `brightness` | 0 (dark) to 255 |
+| `enable` | 0 or 1. The text is kept while the display is off. |
+
+Text that does not fit is rejected and the display keeps what it showed. If the
+directory has no `text` file, look for the reason with `dmesg | grep sevenseg`.
+
+### Device tree
+
+`make soc` adds this node, using the address from the SoC:
+
+    sevenseg@90000000 {
+        compatible = "custom,sevenseg-wb";
+        reg = <0x90000000 0x1000>;
+        num-digits = <8>;    /* optional, 1 to 8, default 8 */
+    };
