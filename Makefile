@@ -99,12 +99,14 @@ linux: $(BR_DIR)/Makefile $(LOL_DIR)/buildroot/external.desc
 	  rm $(LINUX_DIR)/defconfig.new; \
 	else \
 	  mv $(LINUX_DIR)/defconfig.new $(LINUX_DIR)/defconfig && \
-	  $(MAKE) -C $(BR_DIR) O=$(abspath $(BR_OUT)) \
+	  env -u LD_PRELOAD $(MAKE) -C $(BR_DIR) O=$(abspath $(BR_OUT)) \
 	    BR2_EXTERNAL=$(abspath $(LOL_DIR)/buildroot):$(abspath buildroot) \
 	    BR2_DEFCONFIG=$(abspath $(LINUX_DIR)/defconfig) defconfig || \
 	  { rm -f $(LINUX_DIR)/defconfig; exit 1; }; \
 	fi
-	$(MAKE) -C $(BR_OUT)
+	@# A preloaded library can bring in an older copy of one that Buildroot builds.
+	@# A Vivado container that preloads GTK breaks host-python3 this way.
+	env -u LD_PRELOAD $(MAKE) -C $(BR_OUT)
 	@echo "Images: $(LOL_DIR)/images, CPUs: $(DTB_CPUS)"
 
 # The boot partition is the first one: its start sector is at byte 454 of the MBR.
