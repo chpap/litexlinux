@@ -188,6 +188,29 @@ date while it runs. It follows the `TZ` variable, and shows UTC without one.
 
 After changing `clock/`, rebuild with `make -C build-linux/output sevenseg-clock-rebuild all`.
 
+### Simulate the SD card image
+
+Both commands take the kernel and root filesystem out of an SD card image. Without
+`SDCARD`, they use the one from `make linux`. They do not boot through the card, so
+its partition table, `boot.json` and device tree are not tested. Both work on Linux
+and macOS, and need `mtools`.
+
+    make qemu SDCARD=/tmp/sdcard.img     # seconds, no LiteX hardware
+    make sim  SDCARD=/tmp/sdcard.img     # slow, real CPU and display core
+
+- `make qemu` needs QEMU. Press Ctrl-A and then X to quit. To debug with gdb, add
+  `QEMU_ARGS="-s -S"` and connect to port 1234. There is no display, so the module
+  loads but finds nothing.
+- `make sim` needs LiteX, Verilator, `dtc`, a RISC-V GCC, json-c and libevent. Press
+  Ctrl-C to quit. When the display changes, it prints the digits and their raw
+  patterns: `DISPLAY [    1234]  00 00 00 00 06 5b 4f 66`.
+  A Buildroot image takes about 20 minutes to reach the login prompt. On a Mac, put
+  `caffeinate -i` in front, because sleep pauses the simulation.
+- `CPUS=2` works with both, without `sbt`.
+
+If QEMU stays blank, its built-in OpenSBI is too old. Pass a newer one (1.7 is known
+to work) with `QEMU_ARGS="-bios /path/to/fw_dynamic.bin"`.
+
 ### Device tree
 
 `make soc` adds this node, using the address from the SoC:

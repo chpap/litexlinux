@@ -33,7 +33,15 @@ BR_OUT            := $(LINUX_DIR)/output
 # n leaves the display driver on the card but does not load it at boot.
 SEVENSEG_AUTOLOAD ?= y
 
-.PHONY: all test lint synth vivado soc soc-gen linux clean
+# Boot the kernel and root filesystem of an SD card image without the board.
+SDCARD    ?= $(LOL_DIR)/images/sdcard.img
+SIM_DIR   := build/sim
+QEMU      ?= qemu-system-riscv32
+QEMU_ARGS ?=
+# LiteX ships the CPU for these memory widths, so no sbt is needed.
+SIM_WIDTH  = $(if $(filter 1,$(CPUS)),64,128)
+
+.PHONY: all test lint synth vivado soc soc-gen linux sim-images qemu sim clean
 .DELETE_ON_ERROR:
 
 all: lint test
@@ -91,13 +99,43 @@ linux: $(BR_DIR)/Makefile $(LOL_DIR)/buildroot/external.desc
 	  rm $(LINUX_DIR)/defconfig.new; \
 	else \
 	  mv $(LINUX_DIR)/defconfig.new $(LINUX_DIR)/defconfig && \
-	  $(MAKE) -C $(BR_DIR) O=$(abspath $(BR_OUT)) \
+	  env -u LD_PRELOAD $(MAKE) -C $(BR_DIR) O=$(abspath $(BR_OUT)) \
 	    BR2_EXTERNAL=$(abspath $(LOL_DIR)/buildroot):$(abspath buildroot) \
 	    BR2_DEFCONFIG=$(abspath $(LINUX_DIR)/defconfig) defconfig || \
 	  { rm -f $(LINUX_DIR)/defconfig; exit 1; }; \
 	fi
-	$(MAKE) -C $(BR_OUT)
+	@# A preloaded library can bring in an older copy of one that Buildroot builds.
+	@# A Vivado container that preloads GTK breaks host-python3 this way.
+	env -u LD_PRELOAD $(MAKE) -C $(BR_OUT)
 	@echo "Images: $(LOL_DIR)/images, CPUs: $(DTB_CPUS)"
+
+# The boot partition is the first one: its start sector is at byte 454 of the MBR.
+sim-images:
+	@command -v mcopy >/dev/null || { echo "mcopy not found: install mtools" >&2; exit 1; }
+	@[ -f "$(SDCARD)" ] || { \
+	  echo "no SD card image at $(SDCARD): pass SDCARD=/path/to/sdcard.img" >&2; exit 1; }
+	@mkdir -p $(SIM_DIR)/images
+	@start=$$(od -An -tu4 -j454 -N4 "$(SDCARD)" | tr -d ' ') && \
+	  MTOOLS_SKIP_CHECK=1 mcopy -o -n -i "$(SDCARD)@@$$((start * 512))" \
+	    ::Image ::rootfs.cpio.gz ::opensbi.bin $(SIM_DIR)/images/
+
+# Fast, for the kernel and programs. It has none of the LiteX hardware.
+qemu: sim-images
+	@command -v $(QEMU) >/dev/null || { echo "$(QEMU) not found: install QEMU" >&2; exit 1; }
+	@echo "To quit, press Ctrl-A and then X."
+	$(QEMU) -M virt -cpu rv32 -smp $(CPUS) -m 256 -nographic \
+	  -kernel $(SIM_DIR)/images/Image -initrd $(SIM_DIR)/images/rootfs.cpio.gz \
+	  -append "console=hvc0" $(QEMU_ARGS)
+
+# Slow, with the real CPU and the display core. It runs in its own directory, so
+# the board's device tree in litex/images is left alone. The root filesystem is
+# unpacked here, because the simulated CPU needs many minutes to do it. The
+# kernel accepts it either way.
+sim: sim-images
+	cd $(SIM_DIR)/images && gzip -dc rootfs.cpio.gz > rootfs.cpio && mv -f rootfs.cpio rootfs.cpio.gz
+	cp litex/images/boot_ram0.json $(SIM_DIR)/images/
+	cd $(SIM_DIR) && $(PYTHON) $(abspath litex/sim.py) --threads 1 --opt-level O3 \
+	  --hardware-breakpoints=0 --cpu-count=$(CPUS) --sdram-data-width=$(SIM_WIDTH)
 
 $(BR_DIR)/Makefile:
 	rm -rf $(BR_DIR)
