@@ -1,0 +1,9 @@
+config BR2_PACKAGE_ADXL362
+	bool "adxl362"
+	depends on BR2_LINUX_KERNEL
+	help
+	  Kernel module for the ADXL362 accelerometer. The kernel has
+	  no driver for it.
+
+comment "adxl362 needs a Linux kernel to be built"
+	depends on !BR2_LINUX_KERNEL

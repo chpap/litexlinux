@@ -1,0 +1,67 @@
+spi: litespi: hold chip select for the whole message
+
+The core raises chip select after every word unless it is in manual mode, and
+the driver never uses that mode. A device that takes a command, an address and
+data, such as the ADXL362, then sees each byte as a new command. Drive chip
+select from the SPI core's set_cs hook, in manual mode.
+
+Applies after the linux-on-litex patches, which add this driver.
+
+--- a/drivers/spi/spi-litespi.c
++++ b/drivers/spi/spi-litespi.c
+@@ -19,7 +19,7 @@
+ #define LITESPI_SZ_STAT		1
+ #define LITESPI_SZ_MOSI		4
+ #define LITESPI_SZ_MISO		4
+-#define LITESPI_SZ_CS		1
++#define LITESPI_SZ_CS		4
+ 
+ /* register offsets */
+ #define LITESPI_OFF_CTRL	0x00
+@@ -31,6 +31,9 @@
+ #define LITESPI_CTRL_SHIFT_BPW	8
+ #define LITESPI_CTRL_START_BIT	0
+ 
++/* chip select follows the select bits instead of pulsing for each word */
++#define LITESPI_CS_MANUAL	BIT(16)
++
+ struct litespi_hw {
+ 	struct spi_controller *ctlr;
+ 	void __iomem *base;
+@@ -42,6 +45,18 @@
+ 		cpu_relax();
+ }
+ 
++static void litespi_set_cs(struct spi_device *spi, bool high)
++{
++	struct litespi_hw *hw = spi_controller_get_devdata(spi->controller);
++	u32 cs = LITESPI_CS_MANUAL;
++
++	/* the core inverts the select bits, so a set bit drives the pin low */
++	if (!high)
++		cs |= BIT(spi_get_chipselect(spi, 0));
++
++	litex_write32(hw->base + LITESPI_OFF_CS, cs);
++}
++
+ static int litespi_rxtx(struct spi_controller *ctlr, struct spi_device *spi,
+ 			struct spi_transfer *t)
+ {
+@@ -49,9 +64,6 @@
+ 	u16 ctl_word = t->bits_per_word << LITESPI_CTRL_SHIFT_BPW;
+ 	int i;
+ 
+-	/* set chip select */
+-	litex_write8(hw->base + LITESPI_OFF_CS, BIT(spi_get_chipselect(spi, 0)));
+-
+ 	/* set word size */
+ 	litex_write16(hw->base + LITESPI_OFF_CTRL, ctl_word);
+ 
+@@ -134,6 +146,7 @@
+ 	ctlr->dev.of_node = pdev->dev.of_node;
+ 	ctlr->bus_num = pdev->id;
+ 	ctlr->transfer_one = litespi_rxtx;
++	ctlr->set_cs = litespi_set_cs;
+ 	ctlr->mode_bits = SPI_MODE_0 | SPI_CS_HIGH;
+ 	ctlr->flags = SPI_CONTROLLER_MUST_RX | SPI_CONTROLLER_MUST_TX;
+ 

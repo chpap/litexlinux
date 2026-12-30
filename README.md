@@ -8,7 +8,11 @@ for the built-in 8-digit display of the Digilent Nexys A7 (formerly Nexys 4 DDR)
 | Verilog core and testbench | Passes in simulation, works on the board |
 | LiteX integration, BIOS register access | Passes in simulation, works on the board |
 | Device tree node, Linux driver | Passes on Linux 6.12 on the simulated SoC, works on the board when loaded with `modprobe` |
+| LEDs, switches, I2C and accelerometer | Synthesizes with Yosys, and the drivers compile. Never run, neither in simulation nor on the board |
 | Clock program | Passes in RISC-V emulation with a stand-in for the driver's `text` file, not yet tried on the board |
+
+The SoC also connects the board's LEDs, switches, temperature sensor bus and accelerometer.
+See [LEDs, switches and sensors](#leds-switches-and-sensors).
 
 ## Files
 
@@ -21,7 +25,9 @@ for the built-in 8-digit display of the Digilent Nexys A7 (formerly Nexys 4 DDR)
   with the display core added for the `nexys4ddr` board.
 - `driver/`: Linux kernel module.
 - `clock/`: Linux program that shows the time on the display.
-- `buildroot/`: Buildroot external tree that packages the module and the clock.
+- `accelerometer/`: Linux kernel module for the board's ADXL362.
+- `buildroot/`: Buildroot external tree that packages the modules and the clock, with a
+  kernel patch for the SPI bus.
 
 ## Registers
 
@@ -187,6 +193,57 @@ clock, so Linux starts in 1970 after every reset. Set the time first:
 date while it runs. It follows the `TZ` variable, and shows UTC without one.
 
 After changing `clock/`, rebuild with `make -C build-linux/output sevenseg-clock-rebuild all`.
+
+### LEDs, switches and sensors
+
+These are LiteX cores, not the Wishbone display core. Their addresses are fixed in
+`litex/make.py`, so the older peripherals keep theirs.
+
+| Hardware | Address | In Linux |
+|---|---|---|
+| 16 LEDs | 0xf0003800 | GPIO outputs, off after reset |
+| I2C bus of the temperature sensor (ADT7420, address 0x4b) | 0xf0006000 | `/dev/i2c-0` |
+| SPI bus of the accelerometer (ADXL362) | 0xf0006800 | `adxl362` module |
+| 16 switches | 0xf0007000 | GPIO inputs, with interrupts |
+| RGB LED LD16: red, green, blue | 0xf0007800, 0xf0008000, 0xf0008800 | PWM |
+| RGB LED LD17: red, green, blue | 0xf0009000, 0xf0009800, 0xf000a000 | PWM |
+
+Check them at the BIOS prompt first. The I2C scan should find 0x4b:
+
+    mem_write 0xf0003800 0xffff      # all 16 LEDs on
+    mem_read  0xf0007000 4           # the switches, SW7 to SW0 in the first byte
+    i2c_scan
+
+In Linux, turn on LED 0 and read switch 0. Add 1 to 15 to the base for the others:
+
+    cd /sys/class/gpio
+    led=$(cat /sys/bus/platform/devices/f0003800.gpio/gpio/gpiochip*/base)
+    sw=$(cat /sys/bus/platform/devices/f0007000.gpio/gpio/gpiochip*/base)
+    echo $led > export; echo out > gpio$led/direction; echo 1 > gpio$led/value
+    echo $sw > export;  cat gpio$sw/value
+
+Light LD16 red at 10%. The times are in nanoseconds. These LEDs are very bright, so
+keep the duty cycle well below 50%:
+
+    cd /sys/bus/platform/devices/f0007800.pwm/pwm/pwmchip*
+    echo 0 > export
+    echo 1000000 > pwm0/period; echo 100000 > pwm0/duty_cycle; echo 1 > pwm0/enable
+
+Find the temperature sensor and read its ID register, which is 0xcb:
+
+    i2cdetect -y 0
+    i2cget -y 0 0x4b 0x0b
+
+Read the accelerometer. With the board flat, Z is about 1000 or -1000, in units of 1 mg:
+
+    modprobe adxl362
+    cat /sys/bus/iio/devices/iio:device0/in_accel_*_raw
+
+The kernel's own `adxl367` driver does not work for this chip. It accepts it, because it only
+checks the vendor ID, but it expects the bytes of each reading in the opposite order.
+
+If `make linux` says that the kernel lacks the SPI patch, it was unpacked before the patch was
+added. Run the command it prints, which discards changes made with `linux-menuconfig`.
 
 ### Simulate the SD card image
 

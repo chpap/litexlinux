@@ -238,7 +238,13 @@ class Nexys4DDR(Board):
             # Storage
             "sdcard",
             # GPIOs
+            "gpio_leds",
+            "rgb_led",
+            "switches",
             "sevenseg",
+            # Buses
+            "i2c",
+            "accelerometer",
             # Video
             "framebuffer",
         })
