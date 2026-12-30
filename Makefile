@@ -126,8 +126,11 @@ qemu: sim-images
 	  -append "console=hvc0" $(QEMU_ARGS)
 
 # Slow, with the real CPU and the display core. It runs in its own directory, so
-# the board's device tree in litex/images is left alone.
+# the board's device tree in litex/images is left alone. The root filesystem is
+# unpacked here, because the simulated CPU needs many minutes to do it. The
+# kernel accepts it either way.
 sim: sim-images
+	cd $(SIM_DIR)/images && gzip -dc rootfs.cpio.gz > rootfs.cpio && mv -f rootfs.cpio rootfs.cpio.gz
 	cp litex/images/boot_ram0.json $(SIM_DIR)/images/
 	cd $(SIM_DIR) && $(PYTHON) $(abspath litex/sim.py) --threads 1 --opt-level O3 \
 	  --hardware-breakpoints=0 --cpu-count=$(CPUS) --sdram-data-width=$(SIM_WIDTH)
