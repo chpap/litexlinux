@@ -7,6 +7,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 import json
+import os
 import argparse
 
 from migen import *
@@ -21,6 +22,7 @@ from litex.build.sim.verilator    import verilator_build_args, verilator_build_a
 from litex.soc.interconnect.csr       import *
 from litex.soc.integration.soc_core   import *
 from litex.soc.integration.builder    import *
+from litex.soc.integration.soc        import SoCRegion
 from litex.soc.interconnect           import wishbone
 from litex.soc.cores.cpu.vexriscv_smp import VexRiscvSMP
 
@@ -98,6 +100,10 @@ class SoCLinux(SoCCore):
 
         # Boot from OpenSBI.
         self.add_constant("ROM_BOOT_ADDRESS", self.bus.regions["opensbi"].origin)
+        self.add_constant("SERIAL_BOOT_DISABLE") # Its timeout takes minutes in simulation.
+
+        # 7-Segment Display ------------------------------------------------------------------------
+        self.add_sevenseg()
 
         # Supervisor -------------------------------------------------------------------------------
         self.supervisor = Supervisor()
@@ -126,6 +132,61 @@ class SoCLinux(SoCCore):
         )
         self.add_constant("SDRAM_TEST_DISABLE") # Skip SDRAM test to avoid corrupting pre-initialized contents.
 
+    # The display core in ../rtl, as in soc_linux.py. There are no pins: each change of the lit
+    # segments is printed, leftmost digit first, as text and as raw patterns (bit 7 is the point).
+    def add_sevenseg(self, origin=0x90000000):
+        rtl_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rtl")
+        self.platform.add_source(os.path.join(rtl_dir, "sevenseg_wb.v"))
+        self.platform.add_source(os.path.join(rtl_dir, "sevenseg_scan.v"))
+
+        bus = wishbone.Interface(data_width=32, adr_width=30, addressing="word")
+        seg = Signal(8)
+        an  = Signal(8)
+        self.bus.add_slave("sevenseg", bus, SoCRegion(origin=origin, size=0x1000, cached=False))
+        self.specials += Instance("sevenseg_wb",
+            p_CLK_HZ   = int(self.clk_freq),
+            p_DIGIT_HZ = 100000, # Scan faster than on the board, to see changes sooner.
+            i_clk      = ClockSignal("sys"),
+            i_rst      = ResetSignal("sys"),
+            i_wb_adr_i = bus.adr[:10],
+            i_wb_dat_i = bus.dat_w,
+            o_wb_dat_o = bus.dat_r,
+            i_wb_sel_i = bus.sel,
+            i_wb_we_i  = bus.we,
+            i_wb_cyc_i = bus.cyc,
+            i_wb_stb_i = bus.stb,
+            o_wb_ack_o = bus.ack,
+            o_seg      = seg,
+            o_an       = an,
+        )
+
+        glyphs = dict(zip(
+            [0x00, 0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f, 0x40],
+            " 0123456789-"))
+        now   = Signal(8)
+        lit   = [Signal(8) for _ in range(8)]
+        chars = [Signal(8) for _ in range(8)]
+        first = Signal()
+        dirty = Signal()
+        self.comb += now.eq(~seg)
+        self.sync += [
+            first.eq(an == 0xfe),
+            # Digit 0 starts, so a scan of all digits is complete.
+            If((an == 0xfe) & ~first & dirty,
+                dirty.eq(0),
+                Display("DISPLAY [%c%c%c%c%c%c%c%c]  %x %x %x %x %x %x %x %x",
+                    *reversed(chars), *reversed(lit)),
+            ),
+        ]
+        for i in range(8):
+            cases = {pattern: chars[i].eq(ord(char)) for pattern, char in glyphs.items()}
+            cases["default"] = chars[i].eq(ord("?"))
+            self.comb += Case(lit[i][:7], cases)
+            self.sync += If((an == (0xff ^ (1 << i))) & (lit[i] != now),
+                lit[i].eq(now),
+                dirty.eq(1),
+            )
+
     def generate_dts(self, board_name):
         json_src = os.path.join("build", board_name, "csr.json")
         dts = os.path.join("build", board_name, "{}.dts".format(board_name))
@@ -134,6 +195,16 @@ class SoCLinux(SoCCore):
             initrd = "enabled"
         with open(json_src) as json_file, open(dts, "w") as dts_file:
             dts_content = generate_dts(json.load(json_file), initrd=initrd)
+            region      = self.bus.regions["sevenseg"]
+            dts_content += f"""
+&{{/soc}} {{
+        sevenseg@{region.origin:x} {{
+            compatible = "custom,sevenseg-wb";
+            reg = <0x{region.origin:x} 0x{region.size:x}>;
+            num-digits = <8>;
+        }};
+}};
+"""
             dts_file.write(dts_content)
 
     def compile_dts(self, board_name):
