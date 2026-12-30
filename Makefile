@@ -14,9 +14,13 @@ BIT        := $(VIVADO_DIR)/nexys_a7_demo.bit
 # LiteX SoC for the Nexys4 DDR / Nexys A7-100T, with the display core on its bus.
 # No hardware breakpoints: that CPU netlist ships with LiteX, others need sbt.
 PYTHON    ?= python3
+# CPU cores: 1, 2 or 4. More than one needs sbt.
+CPUS      ?= 1
 SOC_ARGS  ?=
 SOC_DIR   := litex/build/nexys4ddr
-SOC_MAKE   = cd litex && $(PYTHON) make.py --board=nexys4ddr --hardware-breakpoints=0
+SOC_MAKE   = cd litex && $(PYTHON) make.py --board=nexys4ddr --hardware-breakpoints=0 --cpu-count=$(CPUS)
+# What the generated device tree tells Linux.
+DTB_CPUS   = $$(dtc -q -I dtb -O dts litex/images/rv32.dtb | grep -c 'device_type = "cpu"')
 
 # Linux for that SoC, with the display driver. Both versions are pinned: the
 # linux-on-litex commit is the one litex/ comes from, and it sets kernel 6.12.
@@ -66,12 +70,12 @@ soc:
 	@command -v vivado >/dev/null || [ -n "$$LITEX_ENV_VIVADO" ] || { \
 	  echo "vivado not found: source settings64.sh from your Vivado install, or run 'make soc-gen' for the sources only" >&2; exit 1; }
 	$(SOC_MAKE) --build $(SOC_ARGS)
-	@echo "Bitstream: $(SOC_DIR)/gateware/nexys4ddr.bit"
+	@echo "Bitstream: $(SOC_DIR)/gateware/nexys4ddr.bit, CPUs: $(DTB_CPUS)"
 
 # Everything except the Vivado run: SoC Verilog, BIOS, csr.json and device tree.
 soc-gen:
 	$(SOC_MAKE) $(SOC_ARGS)
-	@echo "SoC sources: $(SOC_DIR)/gateware"
+	@echo "SoC sources: $(SOC_DIR)/gateware, CPUs: $(DTB_CPUS)"
 
 # Kernel, driver, root filesystem, OpenSBI and SD card image. The defconfig and
 # device tree come from 'make soc' or 'make soc-gen', so they match the SoC.
@@ -93,7 +97,7 @@ linux: $(BR_DIR)/Makefile $(LOL_DIR)/buildroot/external.desc
 	  { rm -f $(LINUX_DIR)/defconfig; exit 1; }; \
 	fi
 	$(MAKE) -C $(BR_OUT)
-	@echo "Images: $(LOL_DIR)/images"
+	@echo "Images: $(LOL_DIR)/images, CPUs: $(DTB_CPUS)"
 
 $(BR_DIR)/Makefile:
 	rm -rf $(BR_DIR)

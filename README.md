@@ -75,9 +75,12 @@ directory that holds `settings64.sh`).
     make soc-gen   # SoC Verilog, BIOS and device tree only, no Vivado needed
 
 Use `PYTHON=/path/to/python3` if LiteX is in a virtual environment, and
-`SOC_ARGS` for more `make.py` options, such as `SOC_ARGS=--uart-baudrate=1000000`. Some
-CPU options, such as `--cpu-count=2`, need a netlist that LiteX does not ship,
-and then need `sbt`.
+`SOC_ARGS` for more `make.py` options, such as `SOC_ARGS=--uart-baudrate=1000000`.
+
+For 2 or 4 CPU cores, use `make soc CPUS=2`. LiteX does not ship that netlist for
+this board, so it needs Java and `sbt`. Then run `make linux` and use both the new
+bitstream and the new SD card image. Each build prints how many CPUs it is for,
+and `nproc` shows how many Linux runs on.
 
 LiteX does not stop when timing fails, so check `nexys4ddr_timing.rpt` beside
 the bitstream.
