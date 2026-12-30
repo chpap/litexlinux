@@ -1,1 +1,2 @@
 source "$BR2_EXTERNAL_SEVENSEG_PATH/package/sevenseg/Config.in"
+source "$BR2_EXTERNAL_SEVENSEG_PATH/package/sevenseg-clock/Config.in"

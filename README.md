@@ -5,9 +5,10 @@ for the built-in 8-digit display of the Digilent Nexys A7 (formerly Nexys 4 DDR)
 
 | Layer | Status |
 |---|---|
-| Verilog core and testbench | Passes in simulation, not yet tried on the board |
-| LiteX integration, BIOS register access | Passes in simulation, not yet built in Vivado or tried on the board |
-| Device tree node, Linux driver | Passes on Linux 6.12 on the simulated SoC, not yet tried on the board |
+| Verilog core and testbench | Passes in simulation, works on the board |
+| LiteX integration, BIOS register access | Passes in simulation, works on the board |
+| Device tree node, Linux driver | Passes on Linux 6.12 on the simulated SoC, works on the board when loaded with `modprobe` |
+| Clock program | Passes in RISC-V emulation with a stand-in for the driver's `text` file, not yet tried on the board |
 
 ## Files
 
@@ -19,7 +20,8 @@ for the built-in 8-digit display of the Digilent Nexys A7 (formerly Nexys 4 DDR)
   [linux-on-litex-vexriscv](https://github.com/litex-hub/linux-on-litex-vexriscv)
   with the display core added for the `nexys4ddr` board.
 - `driver/`: Linux kernel module.
-- `buildroot/`: Buildroot external tree that packages the module.
+- `clock/`: Linux program that shows the time on the display.
+- `buildroot/`: Buildroot external tree that packages the module and the clock.
 
 ## Registers
 
@@ -168,6 +170,20 @@ Log in as `root` on the serial console. The module loads at boot.
 
 Text that does not fit is rejected and the display keeps what it showed. If the
 directory has no `text` file, look for the reason with `dmesg | grep sevenseg`.
+
+### Show a clock
+
+`sevenseg-clock` shows the time as `HH-MM-SS`. The board has no battery-backed
+clock, so Linux starts in 1970 after every reset. Set the time first:
+
+    modprobe sevenseg              # if the module was not loaded at boot
+    date -s "2026-12-30 14:05:00"
+    sevenseg-clock &
+
+`killall sevenseg-clock` stops it and blanks the display. You can also set the
+date while it runs. It follows the `TZ` variable, and shows UTC without one.
+
+After changing `clock/`, rebuild with `make -C build-linux/output sevenseg-clock-rebuild all`.
 
 ### Device tree
 

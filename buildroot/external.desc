@@ -1,2 +1,2 @@
 name: SEVENSEG
-desc: Linux driver for the Wishbone 7-segment display core
+desc: Linux driver and clock for the Wishbone 7-segment display core
