@@ -40,18 +40,58 @@ def SoCLinux(soc_cls, **kwargs):
 
             soc_cls.__init__(self, cpu_type="vexriscv_smp", cpu_variant="linux", **kwargs)
 
-        # RGB Led ----------------------------------------------------------------------------------
+        # Leds -------------------------------------------------------------------------------------
 
-        def add_rgb_led(self):
-            rgb_led_pads = self.platform.request("rgb_led", 0)
-            for n in "rgb":
-                self.add_module(name=f"rgb_led_{n}0", module=PWM(getattr(rgb_led_pads, n)))
+        # Plain outputs. LiteX's LedChaser (with_led_chaser) claims the same pins.
+        def add_leds(self):
+            pads = self.platform.request_all("user_led")
+            self.leds = GPIOOut(pads)
+            self.add_constant("LEDS_NGPIO", len(pads))
+
+        # RGB Leds ---------------------------------------------------------------------------------
+
+        # One PWM per color: rgb_led_r0, rgb_led_g0, rgb_led_b0, then rgb_led_r1...
+        def add_rgb_led(self, count=1):
+            self.rgb_led_count = count
+            for i in range(count):
+                rgb_led_pads = self.platform.request("rgb_led", i)
+                for n in "rgb":
+                    self.add_module(name=f"rgb_led_{n}{i}", module=PWM(getattr(rgb_led_pads, n)))
+
+        # LiteX's generator only knows the first RGB led, and gives its PWMs a 100MHz clock.
+        def rgb_led_dts(self, csr_bases):
+            dts = ""
+            for i in range(self.rgb_led_count):
+                for n in "rgb":
+                    name = f"rgb_led_{n}{i}"
+                    if i == 0:
+                        dts += f"""
+&{name} {{
+        clock = <{int(self.clk_freq)}>;
+}};
+"""
+                    else:
+                        base = csr_bases[name]
+                        dts += f"""
+&{{/soc}} {{
+        {name}: pwm@{base:x} {{
+            compatible = "litex,pwm";
+            reg = <0x{base:x} 0x24>;
+            clock = <{int(self.clk_freq)}>;
+            #pwm-cells = <3>;
+            status = "okay";
+        }};
+}};
+"""
+            return dts
 
         # Switches ---------------------------------------------------------------------------------
 
         def add_switches(self):
-            self.switches = GPIOIn(Cat(self.platform.request_all("user_sw")), with_irq=True)
+            pads = self.platform.request_all("user_sw")
+            self.switches = GPIOIn(Cat(pads), with_irq=True)
             self.irq.add("switches")
+            self.add_constant("SWITCHES_NGPIO", len(pads))
 
         # SDCard -----------------------------------------------------------------------------------
 
@@ -136,14 +176,32 @@ def SoCLinux(soc_cls, **kwargs):
 
         # SPI --------------------------------------------------------------------------------------
 
-        def add_spi(self, data_width, clk_freq):
-            spi_pads = self.platform.request("spi")
+        def add_spi(self, data_width, clk_freq, pads="spi"):
+            spi_pads = self.platform.request(pads)
             self.spi = SPIMaster(spi_pads, data_width, self.clk_freq, clk_freq)
+
+        # The ADXL362 takes the place of the generic spidev device that LiteX's generator puts on the
+        # bus. The driver is in ../accelerometer.
+        def add_accelerometer(self):
+            self.with_accelerometer = True
+            self.add_spi(data_width=8, clk_freq=1e6, pads="accelerometer")
+
+        def accelerometer_dts(self):
+            return """
+&litespi0 {
+        /delete-node/ spidev@0;
+        accelerometer@0 {
+            compatible = "adi,adxl362";
+            reg = <0>;
+            spi-max-frequency = <1000000>;
+        };
+};
+"""
 
         # I2C --------------------------------------------------------------------------------------
 
-        def add_i2c(self):
-            self.i2c0 = I2CMaster(self.platform.request("i2c", 0))
+        def add_i2c(self, pads="i2c"):
+            self.i2c0 = I2CMaster(self.platform.request(pads, 0))
 
         # Video ------------------------------------------------------------------------------------
 
@@ -172,7 +230,8 @@ def SoCLinux(soc_cls, **kwargs):
                 initrd = "disabled"
 
             with open(json_src) as json_file, open(dts, "w") as dts_file:
-                dts_content = generate_dts(json.load(json_file),
+                csr = json.load(json_file)
+                dts_content = generate_dts(csr,
                     initrd      = initrd,
                     polling     = False,
                     root_device = rootfs
@@ -189,6 +248,10 @@ def SoCLinux(soc_cls, **kwargs):
                     )
                 if "sevenseg" in self.bus.regions:
                     dts_content += self.sevenseg_dts()
+                if hasattr(self, "rgb_led_count"):
+                    dts_content += self.rgb_led_dts(csr["csr_bases"])
+                if hasattr(self, "with_accelerometer"):
+                    dts_content += self.accelerometer_dts()
                 dts_file.write(dts_content)
 
         # DTS compilation --------------------------------------------------------------------------

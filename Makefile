@@ -90,9 +90,17 @@ soc-gen:
 linux: $(BR_DIR)/Makefile $(LOL_DIR)/buildroot/external.desc
 	@[ -f litex/images/rv32.dtb ] && [ -f $(SOC_DIR)/buildroot_defconfig ] || { \
 	  echo "no device tree yet: run 'make soc' or 'make soc-gen' first" >&2; exit 1; }
+	@# Buildroot patches a kernel only when it unpacks it.
+	@f=$(BR_OUT)/build/linux-6.12/drivers/spi/spi-litespi.c; \
+	if [ -f $$f ] && ! grep -q litespi_set_cs $$f; then \
+	  echo "the kernel in $(BR_OUT) lacks the SPI patch for the accelerometer. Unpack it again" >&2; \
+	  echo "(this discards changes made with linux-menuconfig), then run 'make linux':" >&2; \
+	  echo "  make -C $(BR_OUT) linux-dirclean sevenseg-dirclean" >&2; exit 1; fi
 	@mkdir -p $(LOL_DIR)/images
 	cp litex/images/rv32.dtb litex/images/boot.json $(LOL_DIR)/images/
 	@{ cat $(SOC_DIR)/buildroot_defconfig; echo BR2_PACKAGE_SEVENSEG=y; echo BR2_PACKAGE_SEVENSEG_CLOCK=y; \
+	  echo BR2_PACKAGE_ADXL362=y; \
+	  echo 'BR2_GLOBAL_PATCH_DIR="$$(BR2_EXTERNAL_LITEX_VEXRISCV_PATH)/patches $$(BR2_EXTERNAL_SEVENSEG_PATH)/patches"'; \
 	  echo BR2_PACKAGE_SEVENSEG_AUTOLOAD=$(SEVENSEG_AUTOLOAD); } > $(LINUX_DIR)/defconfig.new
 	@# Reconfigure only on a change, to keep edits made with menuconfig.
 	@if cmp -s $(LINUX_DIR)/defconfig.new $(LINUX_DIR)/defconfig && [ -f $(BR_OUT)/.config ]; then \

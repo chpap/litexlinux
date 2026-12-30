@@ -319,6 +319,8 @@ def main():
         # Peripherals
         if "leds" in board.soc_capabilities:
             soc_kwargs.update(with_led_chaser=True)
+        if "gpio_leds" in board.soc_capabilities:
+            soc_kwargs.update(with_led_chaser=False)
         if "ethernet" in board.soc_capabilities:
             soc_kwargs.update({
                 "with_ethernet" : True,
@@ -381,10 +383,16 @@ def main():
             if board_name in ["nexys4ddr"]:
                 soc.add_sdcard_power()
             soc.add_sdcard()
-        #if "leds" in board.soc_capabilities:
-        #    soc.add_leds()
+        if board_name in ["nexys4ddr"]:
+            # Fixed CSR slots after the existing peripherals, which keep their addresses. Otherwise
+            # LiteX sorts all of them by name, and a card with an older device tree loses its SD card.
+            for n, name in enumerate(["i2c0", "spi", "switches",
+                "rgb_led_r0", "rgb_led_g0", "rgb_led_b0", "rgb_led_r1", "rgb_led_g1", "rgb_led_b1"]):
+                soc.csr.add(name, n=12 + n)
+        if "gpio_leds" in board.soc_capabilities:
+            soc.add_leds()
         if "rgb_led" in board.soc_capabilities:
-            soc.add_rgb_led()
+            soc.add_rgb_led(count=2 if board_name in ["nexys4ddr"] else 1)
         if "switches" in board.soc_capabilities:
             soc.add_switches()
         if "sevenseg" in board.soc_capabilities:
@@ -393,8 +401,11 @@ def main():
                 soc.add_sevenseg_scope(csr_csv=os.path.join("build", board_name, "analyzer.csv"))
         if "spi" in board.soc_capabilities:
             soc.add_spi(args.spi_data_width, args.spi_clk_freq)
+        if "accelerometer" in board.soc_capabilities:
+            soc.add_accelerometer()
         if "i2c" in board.soc_capabilities:
-            soc.add_i2c()
+            # The Nexys4 DDR's only I2C bus outside the Pmods is the temperature sensor's.
+            soc.add_i2c("temp_sensor" if board_name in ["nexys4ddr"] else "i2c")
 
         # Build ------------------------------------------------------------------------------------
         build_kwargs = {
