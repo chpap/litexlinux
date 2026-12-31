@@ -69,6 +69,7 @@ def get_buildroot_config_overrides(
     with_aes       = False,
     with_fpu       = False,
     with_nfs_root  = False,
+    with_leds      = False,
 ):
     overrides              = []
     linux_config_fragments = []
@@ -107,6 +108,10 @@ def get_buildroot_config_overrides(
         overrides += [
             "BR2_TARGET_ROOTFS_TAR=y",
         ]
+
+    if with_leds:
+        # From ../buildroot, which 'make linux' adds as a second external tree.
+        linux_config_fragments.append("$(BR2_EXTERNAL_SEVENSEG_PATH)/linux-leds.config")
 
     if linux_config_fragments:
         overrides += [
@@ -155,6 +160,7 @@ def generate_buildroot_defconfig(
     with_aes      = False,
     with_fpu      = False,
     with_nfs_root = False,
+    with_leds     = False,
 ):
     base_defconfig = get_buildroot_base_defconfig()
     base_path      = os.path.join(
@@ -177,6 +183,7 @@ def generate_buildroot_defconfig(
         with_aes      = with_aes,
         with_fpu      = with_fpu,
         with_nfs_root = with_nfs_root,
+        with_leds     = with_leds,
     ):
         if option.startswith("# ") and option.endswith(" is not set"):
             unset_buildroot_config(config, option[2:-11])
@@ -437,6 +444,7 @@ def main():
             with_aes      = VexRiscvSMP.aes_instruction,
             with_fpu      = VexRiscvSMP.with_fpu,
             with_nfs_root = args.rootfs == "nfs",
+            with_leds     = "gpio_leds" in board.soc_capabilities,
         )
         print(f"Buildroot defconfig: {buildroot_defconfig_file}")
         print(f"Buildroot base defconfig: {buildroot_base_defconfig}")
