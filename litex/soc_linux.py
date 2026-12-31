@@ -46,7 +46,29 @@ def SoCLinux(soc_cls, **kwargs):
         def add_leds(self):
             pads = self.platform.request_all("user_led")
             self.leds = GPIOOut(pads)
+            self.leds_count = len(pads)
             self.add_constant("LEDS_NGPIO", len(pads))
+
+        # LED class devices ld0, ld1... The "gpio" trigger makes each one follow its switch.
+        def leds_dts(self):
+            dts = """
+/ {
+        leds {
+            compatible = "gpio-leds";
+"""
+            for i in range(self.leds_count):
+                source = f"trigger-sources = <&switches {i} 0>;" if hasattr(self, "switches") else ""
+                dts += f"""
+            led-{i} {{
+                label = "ld{i}";
+                gpios = <&leds {i} 0>;
+                {source}
+            }};
+"""
+            return dts + """
+        };
+};
+"""
 
         # RGB Leds ---------------------------------------------------------------------------------
 
@@ -80,6 +102,23 @@ def SoCLinux(soc_cls, **kwargs):
             clock = <{int(self.clk_freq)}>;
             #pwm-cells = <3>;
             status = "okay";
+        }};
+}};
+"""
+            # Multicolor LED class devices, numbered after the single leds, as on the board: ld16, ld17.
+            for i in range(self.rgb_led_count):
+                dts += f"""
+/ {{
+        rgb-led-{i} {{
+            compatible = "pwm-leds-multicolor";
+            multi-led {{
+                label = "ld{getattr(self, "leds_count", 0) + i}";
+                color = <9>;
+                max-brightness = <255>;
+                led-red   {{ pwms = <&rgb_led_r{i} 0 1000000 0>; color = <1>; }};
+                led-green {{ pwms = <&rgb_led_g{i} 0 1000000 0>; color = <2>; }};
+                led-blue  {{ pwms = <&rgb_led_b{i} 0 1000000 0>; color = <3>; }};
+            }};
         }};
 }};
 """
@@ -248,6 +287,8 @@ def SoCLinux(soc_cls, **kwargs):
                     )
                 if "sevenseg" in self.bus.regions:
                     dts_content += self.sevenseg_dts()
+                if hasattr(self, "leds_count"):
+                    dts_content += self.leds_dts()
                 if hasattr(self, "rgb_led_count"):
                     dts_content += self.rgb_led_dts(csr["csr_bases"])
                 if hasattr(self, "with_accelerometer"):

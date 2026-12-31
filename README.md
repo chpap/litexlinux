@@ -8,7 +8,8 @@ for the built-in 8-digit display of the Digilent Nexys A7 (formerly Nexys 4 DDR)
 | Verilog core and testbench | Passes in simulation, works on the board |
 | LiteX integration, BIOS register access | Passes in simulation, works on the board |
 | Device tree node, Linux driver | Passes on Linux 6.12 on the simulated SoC, works on the board when loaded with `modprobe` |
-| LEDs, switches, I2C and accelerometer | Synthesizes with Yosys, and the drivers compile. Never run, neither in simulation nor on the board |
+| LEDs, switches, I2C and accelerometer | Works on the board |
+| LED classes and triggers | Pass on Linux 6.12 in QEMU with the real drivers and stand-in registers, not yet tried on the board |
 | Clock program | Passes in RISC-V emulation with a stand-in for the driver's `text` file, not yet tried on the board |
 
 The SoC also connects the board's LEDs, switches, temperature sensor bus and accelerometer.
@@ -26,8 +27,8 @@ See [LEDs, switches and sensors](#leds-switches-and-sensors).
 - `driver/`: Linux kernel module.
 - `clock/`: Linux program that shows the time on the display.
 - `accelerometer/`: Linux kernel module for the board's ADXL362.
-- `buildroot/`: Buildroot external tree that packages the modules and the clock, with a
-  kernel patch for the SPI bus.
+- `buildroot/`: Buildroot external tree that packages the modules and the clock, with
+  kernel patches for SPI and GPIO, and the kernel options for the LEDs.
 
 ## Registers
 
@@ -201,12 +202,12 @@ These are LiteX cores, not the Wishbone display core. Their addresses are fixed 
 
 | Hardware | Address | In Linux |
 |---|---|---|
-| 16 LEDs | 0xf0003800 | GPIO outputs, off after reset |
+| 16 LEDs | 0xf0003800 | `ld0` to `ld15` in `/sys/class/leds`, off after reset |
 | I2C bus of the temperature sensor (ADT7420, address 0x4b) | 0xf0006000 | `/dev/i2c-0` |
 | SPI bus of the accelerometer (ADXL362) | 0xf0006800 | `adxl362` module |
 | 16 switches | 0xf0007000 | GPIO inputs, with interrupts |
-| RGB LED LD16: red, green, blue | 0xf0007800, 0xf0008000, 0xf0008800 | PWM |
-| RGB LED LD17: red, green, blue | 0xf0009000, 0xf0009800, 0xf000a000 | PWM |
+| RGB LED LD16: red, green, blue | 0xf0007800, 0xf0008000, 0xf0008800 | `ld16` in `/sys/class/leds` |
+| RGB LED LD17: red, green, blue | 0xf0009000, 0xf0009800, 0xf000a000 | `ld17` in `/sys/class/leds` |
 
 Check them at the BIOS prompt first. The I2C scan should find 0x4b:
 
@@ -214,20 +215,36 @@ Check them at the BIOS prompt first. The I2C scan should find 0x4b:
     mem_read  0xf0007000 4           # the switches, SW7 to SW0 in the first byte
     i2c_scan
 
-In Linux, turn on LED 0 and read switch 0. Add 1 to 15 to the base for the others:
+In Linux, turn on LED 0, then make it follow switch 0, then blink:
+
+    cd /sys/class/leds/ld0
+    echo 1 > brightness
+    echo gpio > trigger              # ld0 follows SW0, ld1 follows SW1, up to ld15
+    echo heartbeat > trigger
+    echo timer > trigger; echo 100 > delay_on; echo 900 > delay_off
+    echo none > trigger              # back to brightness
+
+`cat trigger` lists the triggers. `mmc0` shows SD card activity, `cpu` and `activity` show
+CPU load. For network traffic:
+
+    echo netdev > trigger; echo eth0 > device_name; echo 1 > rx; echo 1 > tx
+
+The RGB LEDs take a color first, as red, green and blue from 0 to 255. They stay dark
+until it is set, with triggers too. They are very bright, so use small values:
+
+    cd /sys/class/leds/ld16
+    echo "25 0 10" > multi_intensity
+    echo 255 > brightness            # scales the color, 0 is off
+    echo heartbeat > trigger
+
+Read switch 0. Add 1 to 15 to the base for the others:
 
     cd /sys/class/gpio
-    led=$(cat /sys/bus/platform/devices/f0003800.gpio/gpio/gpiochip*/base)
     sw=$(cat /sys/bus/platform/devices/f0007000.gpio/gpio/gpiochip*/base)
-    echo $led > export; echo out > gpio$led/direction; echo 1 > gpio$led/value
-    echo $sw > export;  cat gpio$sw/value
+    echo $sw > export; cat gpio$sw/value
 
-Light LD16 red at 10%. The times are in nanoseconds. These LEDs are very bright, so
-keep the duty cycle well below 50%:
-
-    cd /sys/bus/platform/devices/f0007800.pwm/pwm/pwmchip*
-    echo 0 > export
-    echo 1000000 > pwm0/period; echo 100000 > pwm0/duty_cycle; echo 1 > pwm0/enable
+The LED driver owns the pins of all LEDs, so they can no longer be exported in
+`/sys/class/gpio` or `/sys/class/pwm`. A switch cannot be exported while a `gpio` trigger uses it.
 
 Find the temperature sensor and read its ID register, which is 0xcb:
 
@@ -242,7 +259,7 @@ Read the accelerometer. With the board flat, Z is about 1000 or -1000, in units 
 The kernel's own `adxl367` driver does not work for this chip. It accepts it, because it only
 checks the vendor ID, but it expects the bytes of each reading in the opposite order.
 
-If `make linux` says that the kernel lacks the SPI patch, it was unpacked before the patch was
+If `make linux` says that the kernel lacks a patch, it was unpacked before the patch was
 added. Run the command it prints, which discards changes made with `linux-menuconfig`.
 
 ### Simulate the SD card image

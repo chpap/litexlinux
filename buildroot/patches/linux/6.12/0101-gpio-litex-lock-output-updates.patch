@@ -1,0 +1,45 @@
+gpio: litex: lock output updates
+
+Setting one pin reads the output register and writes it back. LED triggers do
+that from timers and interrupts, so an update of another pin in between was
+lost. Take the lock that the interrupt code already uses.
+
+Applies after the linux-on-litex patches, which add this driver.
+
+--- a/drivers/gpio/gpio-litex.c
++++ b/drivers/gpio/gpio-litex.c
+@@ -90,28 +90,34 @@
+ 				 int val)
+ {
+ 	struct litex_gpio *gpio_s = gpiochip_get_data(chip);
++	unsigned long flags;
+ 	u32 regv, new_regv;
+ 
+ 	if (offset >= chip->ngpio)
+ 		return;
+ 
++	spin_lock_irqsave(&gpio_s->gpio_lock, flags);
+ 	regv = _litex_get_reg(gpio_s->membase, gpio_s->reg_span);
+ 	new_regv = (regv & ~BIT(offset)) | (!!val << offset);
+ 	_litex_set_reg(gpio_s->membase, gpio_s->reg_span, new_regv);
++	spin_unlock_irqrestore(&gpio_s->gpio_lock, flags);
+ }
+ 
+ static void litex_gpio_set_multiple(struct gpio_chip *chip, unsigned long *mask,
+ 				    unsigned long *bits)
+ {
+ 	struct litex_gpio *gpio_s = gpiochip_get_data(chip);
++	unsigned long flags;
+ 	u32 regv, new_regv;
+ 
+ 	if (*mask >= (1 << chip->ngpio))
+ 		return;
+ 
++	spin_lock_irqsave(&gpio_s->gpio_lock, flags);
+ 	regv = _litex_get_reg(gpio_s->membase, gpio_s->reg_span);
+ 	new_regv = (regv & ~(*mask)) | (*bits);
+ 	_litex_set_reg(gpio_s->membase, gpio_s->reg_span, new_regv);
++	spin_unlock_irqrestore(&gpio_s->gpio_lock, flags);
+ }
+ 
+ static int litex_gpio_get_direction(struct gpio_chip *chip, unsigned int offset)
