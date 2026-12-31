@@ -11,7 +11,7 @@ for the built-in 8-digit display of the Digilent Nexys A7 (formerly Nexys 4 DDR)
 | LEDs, switches, I2C and accelerometer | Works on the board |
 | LED classes and triggers | Pass on Linux 6.12 in QEMU with the real drivers and stand-in registers, not yet tried on the board |
 | Microphone core and BIOS register access | Pass in simulation, not yet tried on the board |
-| Microphone driver and VU meter | Pass on Linux 6.12 in QEMU with stand-in registers, not yet tried on the board |
+| Microphone driver and VU meter | Record with `arecord` and light the LEDs on Linux 6.12 in QEMU with stand-in registers, not yet tried on the board |
 | Sound output core and BIOS register access | Pass in simulation, not yet tried on the board |
 | Sound output driver | Plays with `aplay` on Linux 6.12 in QEMU with stand-in registers, not yet tried on the board |
 | Temperature sensor | Builds, not yet tried on the board. The I2C bus works on the board |
@@ -38,7 +38,7 @@ jack, see [Sound output](#sound-output).
 - `driver/`: Linux kernel module.
 - `clock/`: Linux program that shows the time on the display.
 - `accelerometer/`: Linux kernel module for the board's ADXL362.
-- `microphone/`: Linux kernel module for the microphone core.
+- `microphone/`: Linux kernel module for the microphone core, an ALSA driver.
 - `audio/`: Linux kernel module for the sound output core, an ALSA driver.
 - `vu-meter/`: Linux program that shows the microphone level on the 16 LEDs.
 - `buildroot/`: Buildroot external tree that packages the modules and programs, with
@@ -303,14 +303,20 @@ at about 93 dB SPL, going by the microphone's typical sensitivity. For a quieter
 `vu-meter 5` moves everything up by 5 LEDs (-15 to 15). It takes over the LEDs from
 their triggers, and turns them off when Ctrl-C or `killall vu-meter` stops it.
 
-The driver gives the samples as `/dev/mic`: signed 16-bit little-endian, mono, 18310 per
-second. The microphone runs while the file is open, and one program can open it at a time.
-To record 5 seconds and convert them on your computer with SoX:
+The microphone is also an ALSA sound card, `mic`. To record 5 seconds and play them on the
+[sound output](#sound-output):
 
-    head -c 183100 /dev/mic > /tmp/mic.raw
-    sox -t raw -r 18310 -e signed -b 16 -c 1 mic.raw mic.wav
+    arecord -f S16_LE -r 18310 -d 5 /tmp/mic.wav
+    modprobe snd-pwm-audio
+    aplay /tmp/mic.wav
 
-This is not an ALSA sound card, so `arecord` does not see it.
+The core always takes 18310 samples per second, 16-bit mono. For other formats, such as
+`-r 16000` or `-f cd`, `arecord` converts them. `arecord` and `aplay` find the right cards by
+themselves because of `/etc/asound.conf`. `arecord -l` lists the microphone.
+
+Programs that do not use ALSA, such as `vu-meter`, read the same samples from `/dev/mic`:
+signed 16-bit little-endian, mono. One program can use the microphone at a time, so `arecord`
+says that the device is busy while `vu-meter` runs. The microphone is off when it is not used.
 
 | Offset | Name | Access | Contents |
 |---|---|---|---|
@@ -328,6 +334,8 @@ At the BIOS prompt:
 
 After changing `microphone/` or `vu-meter/`, rebuild with
 `make -C build-linux/output pdm-mic-rebuild vu-meter-rebuild all`.
+If the module's build reports undefined `snd_` symbols, the kernel there is older than its sound
+options: run `make -C build-linux/output linux-reconfigure` first.
 
 ### Sound output
 
@@ -346,9 +354,7 @@ This is an ALSA sound card. It takes 16-bit mono samples at any rate from 8 to 4
 `aplay -l` lists the card. The programs `aplay`, `amixer`, `alsamixer` and `speaker-test`
 are on the SD card.
 
-To hear the microphone, record it as shown above, then play it at its own rate:
-
-    aplay -t raw -f S16_LE -r 18310 -c 1 /tmp/mic.raw
+To hear the microphone, see [Microphone and VU meter](#microphone-and-vu-meter).
 
 The pin switches at 293 kHz, and the board's low-pass filter, at about 12 kHz, turns the
 pulses into a voltage. The core shapes the rounding error of the pulses so that most of it
