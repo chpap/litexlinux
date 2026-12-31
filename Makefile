@@ -119,6 +119,8 @@ linux: $(BR_DIR)/Makefile $(LOL_DIR)/buildroot/external.desc
 	cp litex/images/rv32.dtb litex/images/boot.json $(LOL_DIR)/images/
 	@{ cat $(SOC_DIR)/buildroot_defconfig; echo BR2_PACKAGE_SEVENSEG=y; echo BR2_PACKAGE_SEVENSEG_CLOCK=y; \
 	  echo BR2_PACKAGE_ADXL362=y; echo BR2_PACKAGE_PDM_MIC=y; echo BR2_PACKAGE_VU_METER=y; \
+	  echo BR2_PACKAGE_MIC_MONITOR=y; echo BR2_TOOLCHAIN_BUILDROOT_CXX=y; \
+	  echo BR2_PACKAGE_PYTHON3=y; echo BR2_PACKAGE_PYTHON_ALSAAUDIO=y; \
 	  echo BR2_PACKAGE_PWM_AUDIO=y; echo BR2_PACKAGE_ALSA_UTILS=y; echo BR2_PACKAGE_ALSA_UTILS_APLAY=y; \
 	  echo BR2_PACKAGE_ALSA_UTILS_AMIXER=y; echo BR2_PACKAGE_ALSA_UTILS_SPEAKER_TEST=y; \
 	  echo 'BR2_GLOBAL_PATCH_DIR="$$(BR2_EXTERNAL_LITEX_VEXRISCV_PATH)/patches $$(BR2_EXTERNAL_SEVENSEG_PATH)/patches"'; \
@@ -133,6 +135,11 @@ linux: $(BR_DIR)/Makefile $(LOL_DIR)/buildroot/external.desc
 	    BR2_DEFCONFIG=$(abspath $(LINUX_DIR)/defconfig) defconfig || \
 	  { rm -f $(LINUX_DIR)/defconfig; exit 1; }; \
 	fi
+	@# A toolchain built before the first C++ program has no C++ compiler. Buildroot does
+	@# not notice that the option changed, so build that part of it again.
+	@if ls $(BR_OUT)/host/bin/*-linux-*-gcc >/dev/null 2>&1 && ! ls $(BR_OUT)/host/bin/*-linux-*-g++ >/dev/null 2>&1; then \
+	  echo "Adding C++ to the toolchain, this rebuilds GCC once"; \
+	  env -u LD_PRELOAD $(MAKE) -C $(BR_OUT) host-gcc-final-dirclean gcc-final-dirclean; fi
 	@# A preloaded library can bring in an older copy of one that Buildroot builds.
 	@# A Vivado container that preloads GTK breaks host-python3 this way.
 	env -u LD_PRELOAD $(MAKE) -C $(BR_OUT)
