@@ -246,7 +246,7 @@ class Nexys4DDR(Board):
             "microphone",
             "audio",
             # Buses
-            "i2c",
+            "temperature_sensor",
             "accelerometer",
             # Video
             "framebuffer",

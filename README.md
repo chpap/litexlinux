@@ -14,6 +14,7 @@ for the built-in 8-digit display of the Digilent Nexys A7 (formerly Nexys 4 DDR)
 | Microphone driver and VU meter | Pass on Linux 6.12 in QEMU with stand-in registers, not yet tried on the board |
 | Sound output core and BIOS register access | Pass in simulation, not yet tried on the board |
 | Sound output driver | Plays with `aplay` on Linux 6.12 in QEMU with stand-in registers, not yet tried on the board |
+| Temperature sensor | Builds, not yet tried on the board. The I2C bus works on the board |
 | Clock program | Passes in RISC-V emulation with a stand-in for the driver's `text` file, not yet tried on the board |
 
 The SoC also connects the board's LEDs, switches, temperature sensor bus and accelerometer.
@@ -41,7 +42,8 @@ jack, see [Sound output](#sound-output).
 - `audio/`: Linux kernel module for the sound output core, an ALSA driver.
 - `vu-meter/`: Linux program that shows the microphone level on the 16 LEDs.
 - `buildroot/`: Buildroot external tree that packages the modules and programs, with
-  kernel patches for SPI and GPIO, and the kernel options for the LEDs and sound.
+  kernel patches for SPI and GPIO, and the kernel options for the LEDs, sound and
+  temperature sensor.
 
 ## Registers
 
@@ -216,7 +218,7 @@ These are LiteX cores, not the Wishbone display core. Their addresses are fixed 
 | Hardware | Address | In Linux |
 |---|---|---|
 | 16 LEDs | 0xf0003800 | `ld0` to `ld15` in `/sys/class/leds`, off after reset |
-| I2C bus of the temperature sensor (ADT7420, address 0x4b) | 0xf0006000 | `/dev/i2c-0` |
+| I2C bus of the temperature sensor (ADT7420, address 0x4b) | 0xf0006000 | `adt7420` in `/sys/class/hwmon`, `/dev/i2c-0` |
 | SPI bus of the accelerometer (ADXL362) | 0xf0006800 | `adxl362` module |
 | 16 switches | 0xf0007000 | GPIO inputs, with interrupts |
 | RGB LED LD16: red, green, blue | 0xf0007800, 0xf0008000, 0xf0008800 | `ld16` in `/sys/class/leds` |
@@ -259,10 +261,23 @@ Read switch 0. Add 1 to 15 to the base for the others:
 The LED driver owns the pins of all LEDs, so they can no longer be exported in
 `/sys/class/gpio` or `/sys/class/pwm`. A switch cannot be exported while a `gpio` trigger uses it.
 
-Find the temperature sensor and read its ID register, which is 0xcb:
+Read the temperature, in thousandths of a degree Celsius:
+
+    cd $(dirname $(grep -l adt7420 /sys/class/hwmon/*/name))
+    cat temp1_input                  # 24500 is 24.5 C
+
+The kernel's own `adt7410` driver handles this chip. It is built into the kernel, so there is
+no module to load. `temp1_max`, `temp1_min` and `temp1_crit` are limits that you can write, and
+each one has an alarm file that reads 1 once the temperature has passed it:
+
+    echo 28000 > temp1_max
+    cat temp1_max_alarm              # 1 when the sensor is above 28 C
+
+If no directory is found, check `dmesg | grep -i adt74`, then look for the chip on the bus. It
+is at 0x4b, which shows as `UU` while the driver holds it. Its ID register is 0xcb:
 
     i2cdetect -y 0
-    i2cget -y 0 0x4b 0x0b
+    i2cget -f -y 0 0x4b 0x0b
 
 Read the accelerometer. With the board flat, Z is about 1000 or -1000, in units of 1 mg:
 
@@ -401,4 +416,11 @@ to work) with `QEMU_ARGS="-bios /path/to/fw_dynamic.bin"`.
         compatible = "custom,pwm-audio-wb";
         reg = <0x90002000 0x1000>;
         interrupts = <6>;    /* the number LiteX gave the core */
+    };
+
+    &i2c0 {
+        temperature-sensor@4b {
+            compatible = "adi,adt7420";
+            reg = <0x4b>;
+        };
     };

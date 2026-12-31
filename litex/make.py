@@ -71,6 +71,7 @@ def get_buildroot_config_overrides(
     with_nfs_root  = False,
     with_leds      = False,
     with_audio     = False,
+    with_temperature_sensor = False,
 ):
     overrides              = []
     linux_config_fragments = []
@@ -116,6 +117,9 @@ def get_buildroot_config_overrides(
 
     if with_audio:
         linux_config_fragments.append("$(BR2_EXTERNAL_SEVENSEG_PATH)/linux-audio.config")
+
+    if with_temperature_sensor:
+        linux_config_fragments.append("$(BR2_EXTERNAL_SEVENSEG_PATH)/linux-temperature.config")
 
     if linux_config_fragments:
         overrides += [
@@ -166,6 +170,7 @@ def generate_buildroot_defconfig(
     with_nfs_root = False,
     with_leds     = False,
     with_audio    = False,
+    with_temperature_sensor = False,
 ):
     base_defconfig = get_buildroot_base_defconfig()
     base_path      = os.path.join(
@@ -190,6 +195,7 @@ def generate_buildroot_defconfig(
         with_nfs_root = with_nfs_root,
         with_leds     = with_leds,
         with_audio    = with_audio,
+        with_temperature_sensor = with_temperature_sensor,
     ):
         if option.startswith("# ") and option.endswith(" is not set"):
             unset_buildroot_config(config, option[2:-11])
@@ -419,8 +425,9 @@ def main():
         if "accelerometer" in board.soc_capabilities:
             soc.add_accelerometer()
         if "i2c" in board.soc_capabilities:
-            # The Nexys4 DDR's only I2C bus outside the Pmods is the temperature sensor's.
-            soc.add_i2c("temp_sensor" if board_name in ["nexys4ddr"] else "i2c")
+            soc.add_i2c()
+        if "temperature_sensor" in board.soc_capabilities:
+            soc.add_temperature_sensor()
         if "audio" in board.soc_capabilities:
             soc.add_audio()
 
@@ -456,6 +463,7 @@ def main():
             with_nfs_root = args.rootfs == "nfs",
             with_leds     = "gpio_leds" in board.soc_capabilities,
             with_audio    = "audio" in board.soc_capabilities,
+            with_temperature_sensor = "temperature_sensor" in board.soc_capabilities,
         )
         print(f"Buildroot defconfig: {buildroot_defconfig_file}")
         print(f"Buildroot base defconfig: {buildroot_base_defconfig}")

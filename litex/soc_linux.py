@@ -335,6 +335,22 @@ def SoCLinux(soc_cls, **kwargs):
         def add_i2c(self, pads="i2c"):
             self.i2c0 = I2CMaster(self.platform.request(pads, 0))
 
+        # The Nexys4 DDR's ADT7420 is alone on its bus. The driver is the kernel's own adt7410. The
+        # sensor's interrupt pins are not connected, so alarms are only seen when they are read.
+        def add_temperature_sensor(self):
+            self.with_temperature_sensor = True
+            self.add_i2c("temp_sensor")
+
+        def temperature_sensor_dts(self):
+            return """
+&i2c0 {
+        temperature-sensor@4b {
+            compatible = "adi,adt7420";
+            reg = <0x4b>;
+        };
+};
+"""
+
         # Video ------------------------------------------------------------------------------------
 
         def add_video_framebuffer(self, *args, **kwargs):
@@ -390,6 +406,8 @@ def SoCLinux(soc_cls, **kwargs):
                     dts_content += self.rgb_led_dts(csr["csr_bases"])
                 if hasattr(self, "with_accelerometer"):
                     dts_content += self.accelerometer_dts()
+                if hasattr(self, "with_temperature_sensor"):
+                    dts_content += self.temperature_sensor_dts()
                 dts_file.write(dts_content)
 
         # DTS compilation --------------------------------------------------------------------------
