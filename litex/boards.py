@@ -242,6 +242,8 @@ class Nexys4DDR(Board):
             "rgb_led",
             "switches",
             "sevenseg",
+            # Audio
+            "microphone",
             # Buses
             "i2c",
             "accelerometer",

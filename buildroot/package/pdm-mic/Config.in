@@ -1,0 +1,8 @@
+config BR2_PACKAGE_PDM_MIC
+	bool "pdm-mic"
+	depends on BR2_LINUX_KERNEL
+	help
+	  Kernel module for the Wishbone PDM microphone core.
+
+comment "pdm-mic needs a Linux kernel to be built"
+	depends on !BR2_LINUX_KERNEL

@@ -1,0 +1,5 @@
+config BR2_PACKAGE_VU_METER
+	bool "vu-meter"
+	depends on BR2_PACKAGE_PDM_MIC
+	help
+	  Shows the microphone level on the board's 16 LEDs.
