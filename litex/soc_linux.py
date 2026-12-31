@@ -181,6 +181,47 @@ def SoCLinux(soc_cls, **kwargs):
                 o_an       = self.sevenseg_an,
             )
 
+        # Microphone -------------------------------------------------------------------------------
+
+        # The PDM microphone core in ../rtl. Register map: see ../README.md.
+        def add_microphone(self, origin=0x90001000):
+            rtl_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rtl")
+            self.platform.add_source(os.path.join(rtl_dir, "pdm_mic_wb.v"))
+            self.platform.add_source(os.path.join(rtl_dir, "pdm_filter.v"))
+
+            bus  = wishbone.Interface(data_width=32, adr_width=30, addressing="word")
+            pads = self.platform.request("microphone")
+            self.bus.add_slave("microphone", bus, SoCRegion(origin=origin, size=0x1000, cached=False))
+            self.specials += Instance("pdm_mic_wb",
+                p_CLK_HZ     = int(self.clk_freq),
+                p_CLK_DIV    = 2*round(self.clk_freq/2.4e6/2), # The microphone wants 1 to 3.3MHz.
+                i_clk        = ClockSignal("sys"),
+                i_rst        = ResetSignal("sys"),
+                i_wb_adr_i   = bus.adr[:10],
+                i_wb_dat_i   = bus.dat_w,
+                o_wb_dat_o   = bus.dat_r,
+                i_wb_sel_i   = bus.sel,
+                i_wb_we_i    = bus.we,
+                i_wb_cyc_i   = bus.cyc,
+                i_wb_stb_i   = bus.stb,
+                o_wb_ack_o   = bus.ack,
+                o_mic_clk    = pads.clk,
+                i_mic_data   = pads.data,
+                o_mic_lr_sel = pads.lr_sel,
+            )
+
+        # The driver is in ../microphone.
+        def microphone_dts(self):
+            region = self.bus.regions["microphone"]
+            return f"""
+&{{/soc}} {{
+        microphone@{region.origin:x} {{
+            compatible = "custom,pdm-mic-wb";
+            reg = <0x{region.origin:x} 0x{region.size:x}>;
+        }};
+}};
+"""
+
         # LiteScope on the display's bus and pins, read out over the board's USB-JTAG so that it does
         # not depend on the CPU or on Linux.
         def add_sevenseg_scope(self, csr_csv, depth=1024):
@@ -287,6 +328,8 @@ def SoCLinux(soc_cls, **kwargs):
                     )
                 if "sevenseg" in self.bus.regions:
                     dts_content += self.sevenseg_dts()
+                if "microphone" in self.bus.regions:
+                    dts_content += self.microphone_dts()
                 if hasattr(self, "leds_count"):
                     dts_content += self.leds_dts()
                 if hasattr(self, "rgb_led_count"):

@@ -1,3 +1,5 @@
 source "$BR2_EXTERNAL_SEVENSEG_PATH/package/sevenseg/Config.in"
 source "$BR2_EXTERNAL_SEVENSEG_PATH/package/sevenseg-clock/Config.in"
 source "$BR2_EXTERNAL_SEVENSEG_PATH/package/adxl362/Config.in"
+source "$BR2_EXTERNAL_SEVENSEG_PATH/package/pdm-mic/Config.in"
+source "$BR2_EXTERNAL_SEVENSEG_PATH/package/vu-meter/Config.in"

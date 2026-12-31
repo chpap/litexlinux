@@ -10,24 +10,31 @@ for the built-in 8-digit display of the Digilent Nexys A7 (formerly Nexys 4 DDR)
 | Device tree node, Linux driver | Passes on Linux 6.12 on the simulated SoC, works on the board when loaded with `modprobe` |
 | LEDs, switches, I2C and accelerometer | Works on the board |
 | LED classes and triggers | Pass on Linux 6.12 in QEMU with the real drivers and stand-in registers, not yet tried on the board |
+| Microphone core and BIOS register access | Pass in simulation, not yet tried on the board |
+| Microphone driver and VU meter | Pass on Linux 6.12 in QEMU with stand-in registers, not yet tried on the board |
 | Clock program | Passes in RISC-V emulation with a stand-in for the driver's `text` file, not yet tried on the board |
 
 The SoC also connects the board's LEDs, switches, temperature sensor bus and accelerometer.
-See [LEDs, switches and sensors](#leds-switches-and-sensors).
+See [LEDs, switches and sensors](#leds-switches-and-sensors). A second Verilog core reads the
+board's microphone, see [Microphone and VU meter](#microphone-and-vu-meter).
 
 ## Files
 
 - `rtl/sevenseg_wb.v`: Wishbone registers. This is the module to instantiate.
 - `rtl/sevenseg_scan.v`: digit multiplexing, brightness and anti-ghosting blanking.
 - `boards/nexys_a7/`: standalone demo and pin constraints, no SoC needed.
-- `sim/tb_sevenseg.v`: self-checking testbench.
+- `rtl/pdm_mic_wb.v`: microphone core, Wishbone registers and FIFO.
+- `rtl/pdm_filter.v`: turns the microphone's 1-bit stream into 16-bit samples.
+- `sim/tb_sevenseg.v`, `sim/tb_pdm_mic.v`: self-checking testbenches.
 - `litex/`: the SoC, from
   [linux-on-litex-vexriscv](https://github.com/litex-hub/linux-on-litex-vexriscv)
   with the display core added for the `nexys4ddr` board.
 - `driver/`: Linux kernel module.
 - `clock/`: Linux program that shows the time on the display.
 - `accelerometer/`: Linux kernel module for the board's ADXL362.
-- `buildroot/`: Buildroot external tree that packages the modules and the clock, with
+- `microphone/`: Linux kernel module for the microphone core.
+- `vu-meter/`: Linux program that shows the microphone level on the 16 LEDs.
+- `buildroot/`: Buildroot external tree that packages the modules and programs, with
   kernel patches for SPI and GPIO, and the kernel options for the LEDs.
 
 ## Registers
@@ -52,8 +59,8 @@ address 1. Set `CLK_HZ` to the clock that drives the core.
 
 Needs Icarus Verilog and Verilator, plus Yosys for `make synth`.
 
-    make         # lint and testbench
-    make synth   # check that it maps to Xilinx 7-series cells
+    make         # lint and testbenches
+    make synth   # check that both cores map to Xilinx 7-series cells
 
 ## Build the bitstream
 
@@ -262,6 +269,45 @@ checks the vendor ID, but it expects the bytes of each reading in the opposite o
 If `make linux` says that the kernel lacks a patch, it was unpacked before the patch was
 added. Run the command it prints, which discards changes made with `linux-menuconfig`.
 
+### Microphone and VU meter
+
+The microphone core is at 0x90001000. A bitstream built before it was added does not have it,
+so rebuild with `make soc`, then `make linux`. In Linux:
+
+    modprobe pdm_mic
+    vu-meter
+
+`vu-meter` lights `ld0` to `ld15`, 3 dB per LED. Each step doubles the sound power. All 16 light
+at about 93 dB SPL, going by the microphone's typical sensitivity. For a quieter room,
+`vu-meter 5` moves everything up by 5 LEDs (-15 to 15). It takes over the LEDs from
+their triggers, and turns them off when Ctrl-C or `killall vu-meter` stops it.
+
+The driver gives the samples as `/dev/mic`: signed 16-bit little-endian, mono, 18310 per
+second. The microphone runs while the file is open, and one program can open it at a time.
+To record 5 seconds and convert them on your computer with SoX:
+
+    head -c 183100 /dev/mic > /tmp/mic.raw
+    sox -t raw -r 18310 -e signed -b 16 -c 1 mic.raw mic.wav
+
+This is not an ALSA sound card, so `arecord` does not see it.
+
+| Offset | Name | Access | Contents |
+|---|---|---|---|
+| 0x00 | ID | RO | 0x50444D01, "PDM", version 1 |
+| 0x04 | CTRL | RW | bit 0 enable. While 0, the clock is off and the FIFO is empty. |
+| 0x08 | RATE | RO | samples per second |
+| 0x0C | STATUS | RO | bits 10:0 samples in the FIFO (up to 1024), bit 31 samples were lost since enabling |
+| 0x10 | DATA | RO | bits 15:0 signed sample, bit 31 valid. A read removes the sample from the FIFO. |
+
+At the BIOS prompt:
+
+    mem_read  0x90001000 16          # starts with 01 4d 44 50
+    mem_write 0x90001004 1
+    mem_read  0x90001010 4           # a sample, the last byte is 80 if it is valid
+
+After changing `microphone/` or `vu-meter/`, rebuild with
+`make -C build-linux/output pdm-mic-rebuild vu-meter-rebuild all`.
+
 ### Simulate the SD card image
 
 Both commands take the kernel and root filesystem out of an SD card image. Without
@@ -287,10 +333,15 @@ to work) with `QEMU_ARGS="-bios /path/to/fw_dynamic.bin"`.
 
 ### Device tree
 
-`make soc` adds this node, using the address from the SoC:
+`make soc` adds these nodes, using the addresses from the SoC:
 
     sevenseg@90000000 {
         compatible = "custom,sevenseg-wb";
         reg = <0x90000000 0x1000>;
         num-digits = <8>;    /* optional, 1 to 8, default 8 */
+    };
+
+    microphone@90001000 {
+        compatible = "custom,pdm-mic-wb";
+        reg = <0x90001000 0x1000>;
     };

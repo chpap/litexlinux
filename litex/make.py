@@ -406,6 +406,8 @@ def main():
             soc.add_sevenseg()
             if args.with_sevenseg_scope:
                 soc.add_sevenseg_scope(csr_csv=os.path.join("build", board_name, "analyzer.csv"))
+        if "microphone" in board.soc_capabilities:
+            soc.add_microphone()
         if "spi" in board.soc_capabilities:
             soc.add_spi(args.spi_data_width, args.spi_clk_freq)
         if "accelerometer" in board.soc_capabilities:

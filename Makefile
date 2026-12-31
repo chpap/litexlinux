@@ -1,6 +1,8 @@
 RTL  := rtl/sevenseg_wb.v rtl/sevenseg_scan.v
 DEMO := boards/nexys_a7/nexys_a7_demo.v
 TB   := sim/tb_sevenseg.v
+MIC  := rtl/pdm_mic_wb.v rtl/pdm_filter.v
+MIC_TB := sim/tb_pdm_mic.v
 
 # FPGA on the Nexys A7-100T. The part is in the output path, so builds for
 # different boards do not overwrite each other.
@@ -46,20 +48,27 @@ SIM_WIDTH  = $(if $(filter 1,$(CPUS)),64,128)
 
 all: lint test
 
-test: build/tb.vvp
-	vvp -N $<
+test: build/tb.vvp build/tb_pdm_mic.vvp
+	vvp -N build/tb.vvp
+	vvp -N build/tb_pdm_mic.vvp
 
 build/tb.vvp: $(TB) $(DEMO) $(RTL)
 	@mkdir -p build
 	iverilog -g2005-sv -Wall -Wno-timescale -o $@ $^
 
+build/tb_pdm_mic.vvp: $(MIC_TB) $(MIC)
+	@mkdir -p build
+	iverilog -g2005-sv -Wall -Wno-timescale -o $@ $^
+
 lint:
 	verilator --lint-only -Wall -Wno-WIDTHEXPAND --top-module nexys_a7_demo $(DEMO) $(RTL)
+	verilator --lint-only -Wall -Wno-WIDTHEXPAND --top-module pdm_mic_wb $(MIC)
 
 # Open-source synthesis check. A bitstream still needs Vivado.
 synth:
 	@mkdir -p build
 	yosys -q -l build/synth.log -p "read_verilog $(DEMO) $(RTL); synth_xilinx -family xc7 -top nexys_a7_demo; check -assert; stat"
+	yosys -q -l build/synth_mic.log -p "read_verilog $(MIC); synth_xilinx -family xc7 -top pdm_mic_wb; check -assert; stat"
 
 # Bitstream for the standalone board demo.
 vivado: $(BIT)
@@ -100,7 +109,7 @@ linux: $(BR_DIR)/Makefile $(LOL_DIR)/buildroot/external.desc
 	@mkdir -p $(LOL_DIR)/images
 	cp litex/images/rv32.dtb litex/images/boot.json $(LOL_DIR)/images/
 	@{ cat $(SOC_DIR)/buildroot_defconfig; echo BR2_PACKAGE_SEVENSEG=y; echo BR2_PACKAGE_SEVENSEG_CLOCK=y; \
-	  echo BR2_PACKAGE_ADXL362=y; \
+	  echo BR2_PACKAGE_ADXL362=y; echo BR2_PACKAGE_PDM_MIC=y; echo BR2_PACKAGE_VU_METER=y; \
 	  echo 'BR2_GLOBAL_PATCH_DIR="$$(BR2_EXTERNAL_LITEX_VEXRISCV_PATH)/patches $$(BR2_EXTERNAL_SEVENSEG_PATH)/patches"'; \
 	  echo BR2_PACKAGE_SEVENSEG_AUTOLOAD=$(SEVENSEG_AUTOLOAD); } > $(LINUX_DIR)/defconfig.new
 	@# Reconfigure only on a change, to keep edits made with menuconfig.
