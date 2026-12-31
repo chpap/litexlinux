@@ -12,11 +12,14 @@ for the built-in 8-digit display of the Digilent Nexys A7 (formerly Nexys 4 DDR)
 | LED classes and triggers | Pass on Linux 6.12 in QEMU with the real drivers and stand-in registers, not yet tried on the board |
 | Microphone core and BIOS register access | Pass in simulation, not yet tried on the board |
 | Microphone driver and VU meter | Pass on Linux 6.12 in QEMU with stand-in registers, not yet tried on the board |
+| Sound output core and BIOS register access | Pass in simulation, not yet tried on the board |
+| Sound output driver | Plays with `aplay` on Linux 6.12 in QEMU with stand-in registers, not yet tried on the board |
 | Clock program | Passes in RISC-V emulation with a stand-in for the driver's `text` file, not yet tried on the board |
 
 The SoC also connects the board's LEDs, switches, temperature sensor bus and accelerometer.
 See [LEDs, switches and sensors](#leds-switches-and-sensors). A second Verilog core reads the
-board's microphone, see [Microphone and VU meter](#microphone-and-vu-meter).
+board's microphone, see [Microphone and VU meter](#microphone-and-vu-meter), and a third one drives the audio
+jack, see [Sound output](#sound-output).
 
 ## Files
 
@@ -25,7 +28,9 @@ board's microphone, see [Microphone and VU meter](#microphone-and-vu-meter).
 - `boards/nexys_a7/`: standalone demo and pin constraints, no SoC needed.
 - `rtl/pdm_mic_wb.v`: microphone core, Wishbone registers and FIFO.
 - `rtl/pdm_filter.v`: turns the microphone's 1-bit stream into 16-bit samples.
-- `sim/tb_sevenseg.v`, `sim/tb_pdm_mic.v`: self-checking testbenches.
+- `rtl/pwm_audio_wb.v`: sound output core, Wishbone registers and FIFO.
+- `rtl/pwm_modulator.v`: turns 16-bit samples into pulses.
+- `sim/tb_sevenseg.v`, `sim/tb_pdm_mic.v`, `sim/tb_pwm_audio.v`: self-checking testbenches.
 - `litex/`: the SoC, from
   [linux-on-litex-vexriscv](https://github.com/litex-hub/linux-on-litex-vexriscv)
   with the display core added for the `nexys4ddr` board.
@@ -33,9 +38,10 @@ board's microphone, see [Microphone and VU meter](#microphone-and-vu-meter).
 - `clock/`: Linux program that shows the time on the display.
 - `accelerometer/`: Linux kernel module for the board's ADXL362.
 - `microphone/`: Linux kernel module for the microphone core.
+- `audio/`: Linux kernel module for the sound output core, an ALSA driver.
 - `vu-meter/`: Linux program that shows the microphone level on the 16 LEDs.
 - `buildroot/`: Buildroot external tree that packages the modules and programs, with
-  kernel patches for SPI and GPIO, and the kernel options for the LEDs.
+  kernel patches for SPI and GPIO, and the kernel options for the LEDs and sound.
 
 ## Registers
 
@@ -60,7 +66,7 @@ address 1. Set `CLK_HZ` to the clock that drives the core.
 Needs Icarus Verilog and Verilator, plus Yosys for `make synth`.
 
     make         # lint and testbenches
-    make synth   # check that both cores map to Xilinx 7-series cells
+    make synth   # check that the cores map to Xilinx 7-series cells
 
 ## Build the bitstream
 
@@ -308,6 +314,51 @@ At the BIOS prompt:
 After changing `microphone/` or `vu-meter/`, rebuild with
 `make -C build-linux/output pdm-mic-rebuild vu-meter-rebuild all`.
 
+### Sound output
+
+The sound output core is at 0x90002000 and plays on the board's audio jack, in mono. A
+bitstream built before it was added does not have it, so rebuild with `make soc`, then
+`make linux`. In Linux:
+
+    modprobe snd-pwm-audio
+    amixer set Master 25%
+    speaker-test -t sine -f 440 -c 1 -l 1
+    aplay music.wav
+
+This is an ALSA sound card. It takes 16-bit mono samples at any rate from 8 to 48 kHz, and
+`aplay` converts other files, such as stereo ones. The volume is linear and starts at 25%
+(-12 dB) after a reset. The full level is loud on headphones, so raise it with care.
+`aplay -l` lists the card. The programs `aplay`, `amixer`, `alsamixer` and `speaker-test`
+are on the SD card.
+
+To hear the microphone, record it as shown above, then play it at its own rate:
+
+    aplay -t raw -f S16_LE -r 18310 -c 1 /tmp/mic.raw
+
+The pin switches at 293 kHz, and the board's low-pass filter, at about 12 kHz, turns the
+pulses into a voltage. The core shapes the rounding error of the pulses so that most of it
+is above what can be heard. In simulation, noise and distortion of a loud 1 kHz tone are
+78 dB below it. The board's own analog parts are not part of that number.
+
+| Offset | Name | Access | Reset | Contents |
+|---|---|---|---|---|
+| 0x00 | ID | RO | 0x50574D01 | "PWM", version 1 |
+| 0x04 | CTRL | RW | 0 | bit 0 run, bit 1 amplifier on, bit 2 interrupt enable, bit 8 write 1 to empty the FIFO |
+| 0x08 | CLOCK | RO | 75000000 | frequency of the core's clock in Hz |
+| 0x0C | STEP | RW | 48 kHz | sample rate * 2^32 / CLOCK |
+| 0x10 | VOLUME | RW | 64 | 0 (silent) to 256 (full) |
+| 0x14 | PERIOD | RW | 0 | sample times between interrupts, up to 65535, 0 for none |
+| 0x18 | STATUS | RW | 0 | bits 11:0 samples in the FIFO (up to 2048), bit 30 interrupt pending, bit 31 the FIFO ran empty. Write 1 to bit 30 or 31 to clear it. |
+| 0x1C | DATA | WO | | bits 15:0 signed sample |
+
+Only 32-bit writes have an effect. At the BIOS prompt:
+
+    mem_read  0x90002000 32          # starts with 01 4d 57 50
+    mem_write 0x9000201c 0x4000      # puts a sample in the FIFO
+    mem_read  0x90002018 4           # the FIFO holds 1
+
+After changing `audio/`, rebuild with `make -C build-linux/output pwm-audio-rebuild all`.
+
 ### Simulate the SD card image
 
 Both commands take the kernel and root filesystem out of an SD card image. Without
@@ -344,4 +395,10 @@ to work) with `QEMU_ARGS="-bios /path/to/fw_dynamic.bin"`.
     microphone@90001000 {
         compatible = "custom,pdm-mic-wb";
         reg = <0x90001000 0x1000>;
+    };
+
+    audio@90002000 {
+        compatible = "custom,pwm-audio-wb";
+        reg = <0x90002000 0x1000>;
+        interrupts = <6>;    /* the number LiteX gave the core */
     };

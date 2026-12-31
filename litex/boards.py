@@ -244,6 +244,7 @@ class Nexys4DDR(Board):
             "sevenseg",
             # Audio
             "microphone",
+            "audio",
             # Buses
             "i2c",
             "accelerometer",

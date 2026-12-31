@@ -11,6 +11,10 @@ import subprocess
 
 from migen import *
 
+from migen.fhdl.specials import Tristate
+
+from litex.gen import LiteXModule
+
 from litex.build.generic_platform import IOStandard, Subsignal
 
 from litex.soc.interconnect.csr import *
@@ -222,6 +226,54 @@ def SoCLinux(soc_cls, **kwargs):
 }};
 """
 
+        # Audio output -----------------------------------------------------------------------------
+
+        # The PWM audio core in ../rtl. Register map: see ../README.md. Call after the other
+        # peripherals, which then keep their interrupt numbers.
+        def add_audio(self, origin=0x90002000):
+            rtl_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rtl")
+            self.platform.add_source(os.path.join(rtl_dir, "pwm_audio_wb.v"))
+            self.platform.add_source(os.path.join(rtl_dir, "pwm_modulator.v"))
+
+            bus  = wishbone.Interface(data_width=32, adr_width=30, addressing="word")
+            pads = self.platform.request("audio")
+            pwm  = Signal()
+            self.audio     = LiteXModule()
+            self.audio.irq = Signal()
+            self.irq.add("audio")
+            self.bus.add_slave("audio", bus, SoCRegion(origin=origin, size=0x1000, cached=False))
+            self.specials += Instance("pwm_audio_wb",
+                p_CLK_HZ   = int(self.clk_freq),
+                i_clk      = ClockSignal("sys"),
+                i_rst      = ResetSignal("sys"),
+                i_wb_adr_i = bus.adr[:10],
+                i_wb_dat_i = bus.dat_w,
+                o_wb_dat_o = bus.dat_r,
+                i_wb_sel_i = bus.sel,
+                i_wb_we_i  = bus.we,
+                i_wb_cyc_i = bus.cyc,
+                i_wb_stb_i = bus.stb,
+                o_wb_ack_o = bus.ack,
+                o_irq      = self.audio.irq,
+                o_pwm      = pwm,
+                o_amp_on   = pads.sd, # The amplifier's shutdown pin is active low.
+            )
+            # Open drain: the board pulls the pin up to the filter's clean 3.3V.
+            self.specials += Tristate(pads.pwm, o=Constant(0), oe=~pwm)
+
+        # The driver is in ../audio.
+        def audio_dts(self):
+            region = self.bus.regions["audio"]
+            return f"""
+&{{/soc}} {{
+        audio@{region.origin:x} {{
+            compatible = "custom,pwm-audio-wb";
+            reg = <0x{region.origin:x} 0x{region.size:x}>;
+            interrupts = <{self.irq.locs["audio"]}>;
+        }};
+}};
+"""
+
         # LiteScope on the display's bus and pins, read out over the board's USB-JTAG so that it does
         # not depend on the CPU or on Linux.
         def add_sevenseg_scope(self, csr_csv, depth=1024):
@@ -330,6 +382,8 @@ def SoCLinux(soc_cls, **kwargs):
                     dts_content += self.sevenseg_dts()
                 if "microphone" in self.bus.regions:
                     dts_content += self.microphone_dts()
+                if "audio" in self.bus.regions:
+                    dts_content += self.audio_dts()
                 if hasattr(self, "leds_count"):
                     dts_content += self.leds_dts()
                 if hasattr(self, "rgb_led_count"):
