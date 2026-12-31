@@ -381,6 +381,7 @@ def SoCLinux(soc_cls, **kwargs):
                 csr = json.load(json_file)
                 dts_content = generate_dts(csr,
                     initrd      = initrd,
+                    initrd_size = 32*1024*1024, # Python does not fit in the default of 8MB.
                     polling     = False,
                     root_device = rootfs
                 )

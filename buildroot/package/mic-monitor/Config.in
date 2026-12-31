@@ -1,0 +1,15 @@
+config BR2_PACKAGE_MIC_MONITOR
+	bool "mic-monitor"
+	depends on BR2_INSTALL_LIBSTDCPP
+	depends on BR2_TOOLCHAIN_HAS_THREADS # alsa-lib
+	depends on BR2_PACKAGE_PDM_MIC
+	depends on BR2_PACKAGE_PWM_AUDIO
+	select BR2_PACKAGE_ALSA_LIB
+	select BR2_PACKAGE_ALSA_LIB_PCM
+	help
+	  Plays the microphone on the audio output and shows its level
+	  on the board's 16 LEDs. With python-alsaaudio, the Python
+	  version, mic-monitor.py, is installed too.
+
+comment "mic-monitor needs a toolchain w/ C++, threads"
+	depends on !BR2_INSTALL_LIBSTDCPP || !BR2_TOOLCHAIN_HAS_THREADS

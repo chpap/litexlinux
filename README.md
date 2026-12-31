@@ -15,6 +15,7 @@ for the built-in 8-digit display of the Digilent Nexys A7 (formerly Nexys 4 DDR)
 | Sound output core and BIOS register access | Pass in simulation, not yet tried on the board |
 | Sound output driver | Plays with `aplay` on Linux 6.12 in QEMU with stand-in registers, not yet tried on the board |
 | Temperature sensor | Builds, not yet tried on the board. The I2C bus works on the board |
+| Live microphone monitor, in C++ and Python | Passes on a PC with simulated sound, not yet tried on the board |
 | Clock program | Passes in RISC-V emulation with a stand-in for the driver's `text` file, not yet tried on the board |
 
 The SoC also connects the board's LEDs, switches, temperature sensor bus and accelerometer.
@@ -41,6 +42,8 @@ jack, see [Sound output](#sound-output).
 - `microphone/`: Linux kernel module for the microphone core, an ALSA driver.
 - `audio/`: Linux kernel module for the sound output core, an ALSA driver.
 - `vu-meter/`: Linux program that shows the microphone level on the 16 LEDs.
+- `mic-monitor/`: Linux program that plays the microphone live and shows its level on the LEDs,
+  in C++ and in Python.
 - `buildroot/`: Buildroot external tree that packages the modules and programs, with
   kernel patches for SPI and GPIO, and the kernel options for the LEDs, sound and
   temperature sensor.
@@ -379,6 +382,36 @@ Only 32-bit writes have an effect. At the BIOS prompt:
     mem_read  0x90002018 4           # the FIFO holds 1
 
 After changing `audio/`, rebuild with `make -C build-linux/output pwm-audio-rebuild all`.
+
+### Hear the microphone live
+
+`mic-monitor` plays the microphone on the audio jack while you speak, and shows the level on
+`ld0` to `ld15` with the same scale as `vu-meter`. `mic-monitor.py` is the same program in Python:
+
+    modprobe pdm_mic
+    modprobe snd-pwm-audio
+    mic-monitor                      # or mic-monitor.py, Ctrl-C stops it
+
+Use headphones. A loudspeaker near the microphone starts to whistle, because the microphone
+picks it up again.
+
+| Option | Meaning |
+|---|---|
+| `-g 4` | Loudness, 0 to 8. Each step doubles it. The microphone is quiet, so the default is 4, which is 16 times. |
+| `-l 0` | Moves the LED scale by up to 15 LEDs up or down, like the number after `vu-meter`. |
+
+`amixer` changes the volume of the output as well. By design the sound is about 0.1 s late in
+the C++ version and 0.15 s in the Python one, which works in larger blocks because it is slower.
+If either prints `recording fell behind` or `playback ran dry` again and again, the CPU does not
+keep up.
+
+These programs need C++ and Python in the SD card image. With an image folder from before they
+were added, run `make soc-gen` and then `make linux`. The first one writes a device tree with
+room for a root filesystem of 32 MB instead of 8 MB, and does not touch the bitstream. The second
+one rebuilds GCC once and compiles Python, which takes a while.
+
+After changing `mic-monitor/`, rebuild with
+`make -C build-linux/output mic-monitor-rebuild all`.
 
 ### Simulate the SD card image
 
