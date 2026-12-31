@@ -1,0 +1,10 @@
+config BR2_PACKAGE_PWM_AUDIO
+	bool "pwm-audio"
+	depends on BR2_LINUX_KERNEL
+	help
+	  Kernel module for the Wishbone PWM audio output core, an ALSA
+	  sound card. The kernel needs ALSA's PCM layer, see
+	  linux-audio.config.
+
+comment "pwm-audio needs a Linux kernel to be built"
+	depends on !BR2_LINUX_KERNEL
